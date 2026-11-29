@@ -7,3 +7,4 @@ export {
     defineElement, expandDetailsForPrint, FrameworkArtifactElement, EmbedError, DEFAULT_VEGA_SCRIPTS,
 } from './browser.js';
 export { darkLiteralColors, darkGrey, greyLevel } from './chart-colors.js';
+export { fitChart, facetLayout, fitPlan, fittedSpec, heightFor, FIT } from './chart-fit.js';
