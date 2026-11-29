@@ -3,6 +3,7 @@ export { formatNumber, formatPValue, formatPercent, formatValue, formatFixed, fo
 export { DEFAULT_HOSTS, allowedOrigin, isAllowedUrl, matchArtifactUrl, embedRequestUrl } from './url.js';
 export {
     configure, fetchEmbed, mount, enhanceCharts, enhanceTips, enhanceCopy, enhanceOutput, enhanceTrees, loadVegaEmbed, prefersDark,
-    blockingLoader, chartOptions, chartSpec, chartTheme, parseColor, referencesUrl, responsiveSpec, textTooltip,
+    blockingLoader, chartOptions, chartSpec, chartTheme, themedSpec, parseColor, referencesUrl, responsiveSpec, textTooltip,
     defineElement, expandDetailsForPrint, FrameworkArtifactElement, EmbedError, DEFAULT_VEGA_SCRIPTS,
 } from './browser.js';
+export { darkLiteralColors, darkGrey, greyLevel } from './chart-colors.js';

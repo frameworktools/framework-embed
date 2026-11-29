@@ -92,6 +92,14 @@ export function chartOptions(container: Element, theme?: { dark: boolean; config
 export function parseColor(value: string): [number, number, number, number] | null;
 export function responsiveSpec(spec: Record<string, unknown>): Record<string, unknown>;
 export function chartTheme(container: Element): { dark: boolean; config: Record<string, unknown> };
+/** The spec as drawn: responsive, and on a dark page with literal greys in the text color. */
+export function themedSpec(spec: Record<string, unknown>, theme: { dark: boolean; config: Record<string, unknown> }): Record<string, unknown>;
+/** A copy of a Vega-Lite spec for a dark page: literal grey, black, and white mark colors become the foreground at the matching opacity. */
+export function darkLiteralColors(spec: Record<string, unknown>, foreground: string | [number, number, number, number?], options?: { config?: boolean }): Record<string, unknown>;
+/** The color a literal grey becomes on a dark page whose text is `foreground`, or the value unchanged. */
+export function darkGrey(value: string, foreground: string | [number, number, number, number?]): string;
+/** The level (0-255) and alpha of a CSS color whose red, green, and blue are equal, or null. */
+export function greyLevel(value: string): { level: number; alpha: number } | null;
 export function textTooltip(): (handler: unknown, event: MouseEvent | null, item: unknown, value: unknown) => void;
 export function defineElement(name?: string): boolean;
 /** Opens closed .fw-embed__details before printing and closes them afterward. */

@@ -658,6 +658,12 @@ These rules apply to the JavaScript bundle and do not alter server-rendered mark
   - On a dark page, `range.category` is a palette with enough contrast on a dark background: `#8AB4F8`, `#FDBA74`, `#F28B82`, `#81C995`, `#FDD663`, `#C58AF9`, `#78D9EC`, `#FF8BCB`, `#E8EAED`, `#A8C7FA` (phiz's dark theme). It applies only to a categorical color or fill scale without its own `scale.range` or `scale.scheme`. Light pages keep Vega's default palette.
 
   The specification's own `config` and encodings take precedence over these defaults, so a palette the specification sets is never changed.
+- **Literal greys.** On a dark page, literal colors whose red, green, and blue are equal become the title color with alpha `(1 - v/255) × a`, where `v` is the grey level (0–255) and `a` is the color's own alpha. `grey90` (`#E5E5E5`) becomes the text color at 10%, black becomes the text color, and white becomes transparent, so each keeps the contrast it had on a white page. The rule applies to:
+  - `color`, `fill`, and `stroke` on a `mark` definition, including the parts of composite marks, in every layer, facet, repeat, and concat view.
+  - the `value` of `color`, `fill`, and `stroke` encodings, and of their `condition`s.
+  - the same properties in `config.mark`, the mark-type blocks of `config` (`config.rect`, `config.line`, and the rest), and `config.style`.
+
+  Colors are read as hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`, `rgba()`, `hsl()` and `hsla()` with zero saturation, and the CSS names `black`, `dimgray`, `gray`, `darkgray`, `silver`, `lightgray`, `gainsboro`, `whitesmoke`, and `white` (either spelling of grey). Colors with a hue, scale ranges, schemes, and data are unchanged. Light pages draw the specification as published. `darkLiteralColors(spec, foreground)` applies the rule; Framework Cloud's chart page calls it with `{config: false}`, since phiz's dark theme already covers the config there.
 
 ## Safe URLs
 
