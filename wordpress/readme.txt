@@ -4,7 +4,7 @@ Tags: statistics, regression, embed, tables, charts
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.12.0
+Stable tag: 0.13.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -94,6 +94,11 @@ Yes. Override custom properties such as `--fw-embed-font`, `--fw-embed-mono`, `-
 A bare host name such as `framework.example.org` allows HTTPS on the default port. An origin such as `http://localhost:8000` allows that exact scheme, host, and port. IP addresses and URL paths are rejected.
 
 == Changelog ==
+
+= 0.13.0 =
+* Faceted charts fit the post's width: panels share it evenly, and a narrow column drops panels to fewer columns in order.
+* On a dark page, grey, black, and white chart colors follow the text color, so a light grey band stays a faint band.
+* A table slice says which rows it shows, such as the first 3 and last 3 of 344, with a gap row between them.
 
 = 0.12.0 =
 * Project structures sit flush with the text, without a border. Notes and badges read as code comments, a folder's chevron follows its name, and Show more is bold with a chevron.

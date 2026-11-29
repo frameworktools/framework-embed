@@ -503,7 +503,7 @@ function renderModel(doc) {
 function renderTableKind(doc) {
   const data = doc.data;
   if (!isObject(data)) return null;
-  const tables = usableTables(data);
+  const tables = usableTables(data).map(cutTable);
   if (tables.length === 0) return null;
   const parts = tables.map((table) => renderTable(table, tables.length > 1, false, doc, DATA_PLACES, 0, ROW_LIMIT, null));
   const metrics = usableMetrics(data);
@@ -656,6 +656,24 @@ function columnIndex(table, name) {
 function cell(row, index) {
   return Array.isArray(row) && index >= 0 && index < row.length ? row[index] : null;
 }
+function tableSlice(table) {
+  if (!isObject(table.slice)) return null;
+  const first = table.slice.first ?? 0;
+  const last = table.slice.last ?? 0;
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < 0 || first + last !== table.rows.length) return null;
+  return { first, last };
+}
+function cutCounts(first, last, limit) {
+  if (first + last <= limit) return [first, last];
+  const keepFirst = last === 0 ? limit : Math.min(first, Math.max(Math.ceil(limit / 2), limit - last));
+  return [keepFirst, Math.min(last, limit - keepFirst)];
+}
+function cutTable(table) {
+  const slice = tableSlice(table);
+  if (slice === null || table.rows.length <= ROW_LIMIT) return table;
+  const [first, last] = cutCounts(slice.first, slice.last, ROW_LIMIT);
+  return { ...table, rows: [...table.rows.slice(0, first), ...last > 0 ? table.rows.slice(table.rows.length - last) : []], slice: { first, last } };
+}
 function shownRows(table, start, end) {
   return table.rows.slice(start, end).filter((row) => Array.isArray(row));
 }
@@ -711,6 +729,18 @@ function tableNotes(table, rows, start, doc, rest) {
   const columnTotal = Number.isInteger(table.column_count) ? table.column_count : table.columns.length;
   const href = safeUrl(doc.url);
   const link = href === null ? "" : ` <a href="${escapeHtml(href)}">View full table</a>`;
+  const slice = tableSlice(table);
+  if (slice !== null && start === 0 && total > rows.length) {
+    const of = ` of ${numberSpan(total)} rows`;
+    const shown2 = rows.length === 0 ? null : slice.first > 0 && slice.last > 0 ? `the first ${numberSpan(slice.first)} and last ${numberSpan(slice.last)}${of}` : slice.last > 0 ? `the last ${numberSpan(slice.last)}${of}` : `the first ${numberSpan(rows.length)}${of}`;
+    const columns = rest === null && columnTotal > table.columns.length ? ` and ${numberSpan(table.columns.length)} of ${numberSpan(columnTotal)} columns` : "";
+    const summarized = table.columns.filter((column) => isObject(column.summary)).length;
+    const rowWord = `${numberSpan(total)} ${total === 1 ? "row" : "rows"}`;
+    const profile = summarized === 0 ? `Rows were not published. The table has ${rowWord}.` : summarized < columnTotal ? `Rows were not published. Summaries of ${numberSpan(summarized)} of ${numberSpan(columnTotal)} columns cover all ${rowWord}.` : `Rows were not published. Column summaries cover all ${rowWord}.`;
+    notes.push(shown2 === null ? `<p class="fw-embed__note">${profile}${link}</p>` : `<p class="fw-embed__note">Showing ${shown2}${columns}.${link}</p>`);
+    if (rest === null && text(table.precision_note) !== null) notes.push(`<p class="fw-embed__note">${escapeHtml(table.precision_note)}</p>`);
+    return notes;
+  }
   if (start > 0) {
     const last = start + rows.length;
     notes.push(`<p class="fw-embed__note">Showing rows ${numberSpan(start + 1)} to ${numberSpan(last)} of ${numberSpan(total)}.${total > last ? link : ""}</p>`);
@@ -731,9 +761,12 @@ function renderTable(table, showCaption, modelLabels, doc, places, start, end, r
   const lines = openTable(table, showCaption, null);
   lines.push("<thead><tr>" + columns.map((column) => modelLabels ? th(columnLabel(column, true), column.type === "number") : `<th scope="col"${column.type === "number" ? ' class="fw-embed__num"' : ""}>${columnHeader(column)}</th>`).join("") + "</tr></thead>");
   lines.push("<tbody>");
-  for (const row of rows) {
+  const slice = tableSlice(table);
+  const gap = slice !== null && slice.first > 0 && slice.last > 0 ? slice.first : -1;
+  rows.forEach((row, position) => {
+    if (start + position === gap) lines.push(`<tr class="fw-embed__gap"><td colspan="${columns.length}" aria-label="Rows not published">\u22EF</td></tr>`);
     lines.push("<tr>" + columns.map((column, index) => td(formatCell(cell(row, index), column, decimal[index], places), column.type === "number")).join("") + "</tr>");
-  }
+  });
   lines.push("</tbody>", "</table>", "</div>");
   return [...lines, ...tableNotes(table, rows, start, doc, rest)].join("\n");
 }
@@ -1309,6 +1342,311 @@ function embedRequestUrl(url, hosts = DEFAULT_HOSTS) {
   return `${match.origin}/api/embed/v1/resolve?url=${encodeURIComponent(match.url)}`;
 }
 
+// src/chart-colors.js
+var NAMED_GREYS = Object.freeze({
+  black: 0,
+  dimgray: 105,
+  dimgrey: 105,
+  gray: 128,
+  grey: 128,
+  darkgray: 169,
+  darkgrey: 169,
+  silver: 192,
+  lightgray: 211,
+  lightgrey: 211,
+  gainsboro: 220,
+  whitesmoke: 245,
+  white: 255
+});
+var MARK_TYPES = [
+  "mark",
+  "arc",
+  "area",
+  "bar",
+  "circle",
+  "geoshape",
+  "image",
+  "line",
+  "point",
+  "rect",
+  "rule",
+  "square",
+  "text",
+  "tick",
+  "trail",
+  "boxplot",
+  "errorband",
+  "errorbar"
+];
+var COLOR_PROPERTIES = ["color", "fill", "stroke"];
+var SKIP = /* @__PURE__ */ new Set(["data", "datasets", "config", "usermeta", "params", "transform", "projection", "resolve"]);
+function channel(text2, max) {
+  const number = parseFloat(text2);
+  if (!Number.isFinite(number)) return null;
+  return text2.trim().endsWith("%") ? number / 100 * max : number;
+}
+function alphaOf(text2) {
+  if (text2 === void 0) return 1;
+  const alpha = channel(text2, 1);
+  return alpha === null ? null : Math.min(1, Math.max(0, alpha));
+}
+function greyLevel(value) {
+  if (typeof value !== "string") return null;
+  const text2 = value.trim().toLowerCase();
+  if (Object.hasOwn(NAMED_GREYS, text2)) return { level: NAMED_GREYS[text2], alpha: 1 };
+  const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.exec(text2);
+  if (hex) {
+    const digits = hex[1].length <= 4 ? [...hex[1]].map((d) => d + d) : hex[1].match(/../g);
+    const [r, g, b, a] = digits.map((pair) => parseInt(pair, 16));
+    return r === g && g === b ? { level: r, alpha: a === void 0 ? 1 : a / 255 } : null;
+  }
+  const fn = /^(rgba?|hsla?)\(\s*([^,\s/]+)[\s,]+([^,\s/]+)[\s,]+([^,\s/]+)(?:\s*[,/]\s*([^,\s/)]+))?\s*\)$/.exec(text2);
+  if (!fn) return null;
+  const alpha = alphaOf(fn[5]);
+  if (alpha === null) return null;
+  if (fn[1].startsWith("rgb")) {
+    const [r, g, b] = [fn[2], fn[3], fn[4]].map((part) => channel(part, 255));
+    return r !== null && r === g && g === b ? { level: Math.min(255, Math.max(0, r)), alpha } : null;
+  }
+  const saturation = channel(fn[3], 100);
+  const lightness = channel(fn[4], 100);
+  return saturation === 0 && lightness !== null ? { level: Math.min(255, Math.max(0, lightness / 100 * 255)), alpha } : null;
+}
+function rgbaOf(foreground) {
+  if (Array.isArray(foreground)) return [foreground[0], foreground[1], foreground[2], foreground[3] ?? 1];
+  const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i.exec(String(foreground ?? "").trim());
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), alphaOf(rgb[4]) ?? 1];
+  const hex = /^#([\da-f]{6})$/i.exec(String(foreground ?? "").trim());
+  if (hex) return [...hex[1].match(/../g).map((pair) => parseInt(pair, 16)), 1];
+  return null;
+}
+function darkGrey(value, foreground) {
+  const grey = greyLevel(value);
+  const fg = rgbaOf(foreground);
+  if (grey === null || fg === null) return value;
+  const alpha = Math.round((1 - grey.level / 255) * grey.alpha * fg[3] * 1e3) / 1e3;
+  return `rgba(${fg[0]}, ${fg[1]}, ${fg[2]}, ${alpha})`;
+}
+function mapProperties(node, foreground) {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  for (const [key, item] of Object.entries(node)) {
+    if (COLOR_PROPERTIES.includes(key) && typeof item === "string") node[key] = darkGrey(item, foreground);
+    else if (item && typeof item === "object" && !Array.isArray(item) && key !== "tooltip") mapProperties(item, foreground);
+  }
+}
+function mapEncoding(encoding, foreground) {
+  if (!encoding || typeof encoding !== "object") return;
+  for (const name of COLOR_PROPERTIES) {
+    const definition = encoding[name];
+    if (!definition || typeof definition !== "object") continue;
+    if (typeof definition.value === "string") definition.value = darkGrey(definition.value, foreground);
+    for (const condition of [definition.condition].flat()) {
+      if (condition && typeof condition === "object" && typeof condition.value === "string") condition.value = darkGrey(condition.value, foreground);
+    }
+  }
+}
+function mapView(node, foreground, depth) {
+  if (depth > 64 || !node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    node.forEach((item) => mapView(item, foreground, depth + 1));
+    return;
+  }
+  for (const [key, item] of Object.entries(node)) {
+    if (SKIP.has(key)) continue;
+    if (key === "mark") mapProperties(item, foreground);
+    else if (key === "encoding") mapEncoding(item, foreground);
+    else mapView(item, foreground, depth + 1);
+  }
+}
+function darkLiteralColors(spec, foreground, options = {}) {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec) || rgbaOf(foreground) === null) return spec;
+  const copy = JSON.parse(JSON.stringify(spec));
+  mapView(copy, foreground, 0);
+  if (options.config !== false && copy.config && typeof copy.config === "object") {
+    for (const type of MARK_TYPES) mapProperties(copy.config[type], foreground);
+    for (const style of Object.values(copy.config.style ?? {})) mapProperties(style, foreground);
+  }
+  return copy;
+}
+
+// src/chart-fit.js
+var FIT = Object.freeze({
+  // Room for the y axis, its title, and Vega's padding, until the first drawing measures it.
+  overhead: 70,
+  // Vega-Lite's default space between facet panels.
+  spacing: 20,
+  // A wrapped facet drops columns, keeping its order, rather than draw panels narrower than this.
+  minPanel: 120,
+  // Panel height to width: about square, as ggplot draws three panels in a 10 by 3.5 inch figure.
+  aspect: 0.9,
+  // Panel heights. The maximum is Vega-Lite's default height, so a wide figure draws no taller than before.
+  minHeight: 140,
+  maxHeight: 300,
+  // Smallest panel width a correction may set.
+  floor: 40
+});
+var CONCAT = ["vconcat", "hconcat", "concat"];
+function isObject2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isVegaLite(spec) {
+  const schema = typeof spec.$schema === "string" ? spec.$schema : "";
+  return !schema.includes("/vega/");
+}
+function sizable(value) {
+  return value === void 0 || value === "container";
+}
+function fieldOf(def) {
+  return isObject2(def) && typeof def.field === "string" && !/[.[\]\\]/.test(def.field) ? def.field : null;
+}
+function rowsOf(data, datasets) {
+  if (!isObject2(data)) return null;
+  if (Array.isArray(data.values)) return data.values;
+  if (typeof data.name === "string" && Array.isArray(datasets?.[data.name])) return datasets[data.name];
+  return null;
+}
+function distinct(rows, field) {
+  if (!rows || !field) return null;
+  const seen = /* @__PURE__ */ new Set();
+  for (const row of rows) if (isObject2(row) && row[field] !== void 0 && row[field] !== null) seen.add(String(row[field]));
+  return seen.size || null;
+}
+function facetLayout(spec) {
+  if (!isObject2(spec) || !isVegaLite(spec)) return null;
+  const found = [];
+  let blocked = false;
+  const visit = (node, data, filtered2) => {
+    if (!isObject2(node) || blocked) return;
+    if ("repeat" in node) {
+      blocked = true;
+      return;
+    }
+    const own = node.data !== void 0;
+    const rows2 = own ? rowsOf(node.data, spec.datasets) : data;
+    const changed = (own ? false : filtered2) || Array.isArray(node.transform) && node.transform.length > 0;
+    for (const key of CONCAT) if (Array.isArray(node[key])) node[key].forEach((child) => visit(child, rows2, changed));
+    if (isObject2(node.facet) && isObject2(node.spec)) {
+      found.push({ view: node, panel: node.spec, def: node.facet, columns: node.columns, rows: rows2, filtered: changed });
+      return;
+    }
+    const encoding = isObject2(node.encoding) ? node.encoding : {};
+    if ((encoding.facet || encoding.column || encoding.row) && ("mark" in node || "layer" in node)) {
+      const def2 = encoding.facet ?? { ...encoding.row ? { row: encoding.row } : {}, ...encoding.column ? { column: encoding.column } : {} };
+      found.push({ view: node, panel: node, def: def2, columns: encoding.facet?.columns ?? node.columns, rows: rows2, filtered: changed, encoded: true });
+    }
+  };
+  visit(spec, void 0, false);
+  if (blocked || found.length !== 1) return null;
+  const { view, panel, def, rows, filtered } = found[0];
+  if (!sizable(panel.width) || panel.height !== void 0 && typeof panel.height !== "number" && panel.height !== "container") return null;
+  const grid = "row" in def || "column" in def;
+  const wrapField = grid ? null : fieldOf(def);
+  const columnField = grid ? fieldOf(def.column) : null;
+  const count2 = filtered ? null : distinct(rows, wrapField ?? columnField);
+  let columns;
+  if (grid) {
+    if (!def.column) columns = 1;
+    else if (count2) columns = count2;
+    else return null;
+  } else {
+    const declared = Number.isInteger(found[0].columns) && found[0].columns > 0 ? found[0].columns : null;
+    columns = Math.min(declared ?? count2 ?? Infinity, count2 ?? Infinity);
+    if (!Number.isFinite(columns)) return null;
+  }
+  const spacing = typeof view.spacing === "number" ? view.spacing : isObject2(view.spacing) && typeof view.spacing.column === "number" ? view.spacing.column : typeof spec.config?.facet?.spacing === "number" ? spec.config.facet.spacing : FIT.spacing;
+  return { view, panel, wrap: !grid, columns, count: count2, spacing, encoded: !!found[0].encoded };
+}
+function fitPlan(layout, width, overhead = FIT.overhead) {
+  let columns = layout.columns;
+  const panelAt = (n) => Math.floor((width - overhead - layout.spacing * (n - 1)) / n);
+  if (layout.wrap) while (columns > 1 && panelAt(columns) < FIT.minPanel) columns -= 1;
+  const panel = Math.max(FIT.floor, panelAt(columns));
+  return { columns, panel, height: heightFor(panel) };
+}
+function heightFor(panel) {
+  return Math.round(Math.min(FIT.maxHeight, Math.max(FIT.minHeight, panel * FIT.aspect)));
+}
+function copyPath(spec, target) {
+  let copy = null;
+  const walk = (node) => {
+    if (node === target) {
+      copy = { ...node };
+      return copy;
+    }
+    if (Array.isArray(node)) {
+      let changed = false;
+      const out2 = node.map((item) => {
+        const next = walk(item);
+        if (next !== item) changed = true;
+        return next;
+      });
+      return changed ? out2 : node;
+    }
+    if (!isObject2(node)) return node;
+    let out = node;
+    for (const key of [...CONCAT, "spec"]) {
+      if (node[key] === void 0) continue;
+      const next = walk(node[key]);
+      if (next !== node[key]) {
+        if (out === node) out = { ...node };
+        out[key] = next;
+      }
+    }
+    return out;
+  };
+  const root = walk(spec);
+  return { root, copy };
+}
+function fittedSpec(spec, layout, plan) {
+  const { root, copy: view } = copyPath(spec, layout.view);
+  if (!view) return spec;
+  let panel = view;
+  if (layout.panel !== layout.view) {
+    panel = { ...layout.panel };
+    view.spec = panel;
+  }
+  panel.width = plan.panel;
+  if (panel.height === void 0 || panel.height === "container") panel.height = plan.height;
+  if (layout.wrap && plan.columns !== layout.columns) {
+    if (layout.encoded && isObject2(view.encoding?.facet)) view.encoding = { ...view.encoding, facet: { ...view.encoding.facet, columns: plan.columns } };
+    else view.columns = plan.columns;
+  }
+  if (layout.encoded && isObject2(panel.autosize) && panel.autosize.type === "fit") delete panel.autosize;
+  return root;
+}
+function drawnWidth(result) {
+  const host = result?.view?.container?.() ?? null;
+  const node = host?.querySelector?.("svg, canvas");
+  const width = node?.getBoundingClientRect?.().width;
+  return Number.isFinite(width) && width > 0 ? width : null;
+}
+async function fitChart(vegaEmbed, element, spec, options, width) {
+  const layout = Number.isFinite(width) && width > 0 ? facetLayout(spec) : null;
+  if (!layout) return vegaEmbed(element, spec, options);
+  let result = null;
+  try {
+    let plan = fitPlan(layout, width);
+    result = await vegaEmbed(element, fittedSpec(spec, layout, plan), options);
+    for (let pass = 0; pass < 2; pass += 1) {
+      const drawn2 = drawnWidth(result);
+      if (drawn2 === null || drawn2 <= width + 0.5 && (pass > 0 || drawn2 >= width - 4)) break;
+      const overhead = drawn2 - plan.panel * plan.columns - layout.spacing * (plan.columns - 1);
+      const next = pass === 0 ? fitPlan(layout, width, overhead) : fitPlan({ ...layout, columns: plan.columns, wrap: false }, width, overhead);
+      if (next.columns === plan.columns && next.panel === plan.panel) break;
+      plan = next;
+      result.finalize?.();
+      element.textContent = "";
+      result = await vegaEmbed(element, fittedSpec(spec, layout, plan), options);
+    }
+    result.fitted = plan;
+    return result;
+  } catch (error) {
+    result?.finalize?.();
+    element.textContent = "";
+    return vegaEmbed(element, spec, options);
+  }
+}
+
 // src/browser.js
 var DEFAULT_VEGA_SCRIPTS = Object.freeze([
   { src: "https://cdn.jsdelivr.net/npm/vega@6.2.0/build/vega.min.js", integrity: "sha384-0Wc8+KeboSkAq/fK81pd4uFbWKu4ouB+y4KWCYxlC69hRWol7vnc6zZSruXOtc0F" },
@@ -1582,11 +1920,11 @@ function parseColor(value) {
   }
 }
 function luminance([r, g, b]) {
-  const channel = (c) => {
+  const channel2 = (c) => {
     const v = c / 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  return 0.2126 * channel2(r) + 0.7152 * channel2(g) + 0.0722 * channel2(b);
 }
 function styleOf(element) {
   return typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
@@ -1649,14 +1987,14 @@ function textTooltip() {
   };
 }
 var COMPOSITE = ["facet", "repeat", "concat", "hconcat", "vconcat"];
-function isVegaLite(spec) {
+function isVegaLite2(spec) {
   const schema = typeof spec.$schema === "string" ? spec.$schema : "";
   if (schema.includes("/vega-lite/")) return true;
   if (schema.includes("/vega/")) return false;
   return "mark" in spec || "layer" in spec;
 }
 function responsiveSpec(spec) {
-  if (!isVegaLite(spec) || spec.width !== void 0 || COMPOSITE.some((key) => key in spec)) return spec;
+  if (!isVegaLite2(spec) || spec.width !== void 0 || COMPOSITE.some((key) => key in spec)) return spec;
   const encoding = spec.encoding ?? {};
   if (encoding.row || encoding.column || encoding.facet) return spec;
   return { ...spec, width: "container", autosize: spec.autosize ?? { type: "fit", contains: "padding" } };
@@ -1702,6 +2040,9 @@ function chartTheme(container) {
     }
   };
 }
+function themedSpec(spec, theme) {
+  return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color) : spec);
+}
 function chartOptions(container, theme = chartTheme(container)) {
   return {
     renderer: "svg",
@@ -1745,6 +2086,28 @@ function watchThemes() {
   if (document.body) themeObserver.observe(document.body, options);
   if (typeof matchMedia === "function") matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", scheduleThemeCheck);
 }
+var resizeObserver = null;
+var resizeTimers = /* @__PURE__ */ new Map();
+function resized(container) {
+  resizeTimers.delete(container);
+  const state = drawn.get(container);
+  if (!container.isConnected || !state) {
+    resizeObserver?.unobserve(container);
+    return;
+  }
+  const view = container.querySelector(".fw-embed__chart-view");
+  if (state.width !== null && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
+}
+function watchSize(container) {
+  if (typeof ResizeObserver !== "function") return;
+  resizeObserver ?? (resizeObserver = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      clearTimeout(resizeTimers.get(target));
+      resizeTimers.set(target, setTimeout(() => resized(target), 250));
+    }
+  }));
+  resizeObserver.observe(container);
+}
 async function drawChart(container) {
   const previous = drawn.get(container);
   const generation = (previous?.generation ?? 0) + 1;
@@ -1763,19 +2126,22 @@ async function drawChart(container) {
     previous?.result?.finalize?.();
     old?.remove();
     container.prepend(view);
-    const result = await vegaEmbed(view, responsiveSpec(spec), chartOptions(container, theme));
+    const width = view.clientWidth;
+    const result = await fitChart(vegaEmbed, view, themedSpec(spec, theme), chartOptions(container, theme), width);
     view.style.minHeight = "";
     if (drawn.get(container)?.generation !== generation) {
       result?.finalize?.();
       return;
     }
-    drawn.set(container, { generation, key: themeKey(theme), result });
+    drawn.set(container, { generation, key: themeKey(theme), result, width: result?.fitted ? width : null });
+    if (result?.fitted) watchSize(container);
     container.querySelector(".fw-embed__fallback")?.classList.add("fw-embed__sr-only");
     container.dataset.fwEmbedChartState = "ready";
     watchThemes();
   } catch (error) {
     if (drawn.get(container)?.generation !== generation) return;
     drawn.delete(container);
+    resizeObserver?.unobserve(container);
     container.querySelector(".fw-embed__chart-view")?.remove();
     container.querySelector(".fw-embed__fallback")?.classList.remove("fw-embed__sr-only");
     container.dataset.fwEmbedChartState = "error";
@@ -1882,6 +2248,7 @@ export {
   DEFAULT_VEGA_SCRIPTS,
   EmbedError,
   FEATURE_LIMIT,
+  FIT,
   FrameworkArtifactElement,
   RESULT_PLACES,
   ROW_LIMIT,
@@ -1891,6 +2258,8 @@ export {
   chartSpec,
   chartTheme,
   configure,
+  darkGrey,
+  darkLiteralColors,
   defineElement,
   embedRequestUrl,
   enhanceCharts,
@@ -1900,13 +2269,19 @@ export {
   enhanceTrees,
   escapeHtml,
   expandDetailsForPrint,
+  facetLayout,
   fetchEmbed,
+  fitChart,
+  fitPlan,
+  fittedSpec,
   formatFixed,
   formatNumber,
   formatPValue,
   formatPercent,
   formatScientific,
   formatValue,
+  greyLevel,
+  heightFor,
   isAllowedUrl,
   loadVegaEmbed,
   matchArtifactUrl,
@@ -1918,5 +2293,6 @@ export {
   responsiveSpec,
   safeUrl,
   scriptJson,
-  textTooltip
+  textTooltip,
+  themedSpec
 };
