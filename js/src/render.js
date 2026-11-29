@@ -1202,9 +1202,9 @@ function imageMedia(value, alt) {
         if (vector) tag += ` style="max-width: min(100%, calc(80vh * ${image.width} / ${image.height}))"`;
     }
     if (!themed) return `<div class="fw-embed__media">${tag}></div>`;
-    // Without the script the reader's preference picks the copy; the script follows the page's own theme.
+    // Without the script the light copy shows, since most pages are light; the script picks the dark copy on a dark page.
     return `<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed>`
-        + `<source srcset="${escapeHtml(dark)}" media="(prefers-color-scheme: dark)">${tag}></picture></div>`;
+        + `<source srcset="${escapeHtml(dark)}" media="not all">${tag}></picture></div>`;
 }
 
 // The specification for the script to draw, over a fallback: the chart's static image when it has a safe

@@ -603,15 +603,15 @@ A figure whose `image.content_type` starts with `image/svg+xml` (ASCII case-inse
 
 #### Light and dark copies
 
-When `image.light_url` and `image.dark_url` are both safe URLs, and `dark_url` does not end with a comma (it goes in a `srcset`), the image is written inside `<picture>`. The `<img>` shows the light copy, and a `<source>` offers the dark copy to readers whose system prefers dark:
+When `image.light_url` and `image.dark_url` are both safe URLs, and `dark_url` does not end with a comma (it goes in a `srcset`), the image is written inside `<picture>`. The `<img>` shows the light copy, and a `<source>` holds the dark copy, switched off with `media="not all"`:
 
 ```html
-<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed><source srcset="{image.dark_url}" media="(prefers-color-scheme: dark)"><img class="fw-embed__img fw-embed__img--vector" src="{image.light_url}" alt="{alt}" loading="lazy" decoding="async" width="672" height="480" style="max-width: min(100%, calc(80vh * 672 / 480))"></picture></div>
+<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed><source srcset="{image.dark_url}" media="not all"><img class="fw-embed__img fw-embed__img--vector" src="{image.light_url}" alt="{alt}" loading="lazy" decoding="async" width="672" height="480" style="max-width: min(100%, calc(80vh * 672 / 480))"></picture></div>
 ```
 
 The `<img>` attributes are the same as without copies, with `src` set to `light_url`. When either URL is missing or unsafe, the image is written as above, from `url`, and neither copy is used. The themed panel is transparent: the light copy has no background of its own, and the dark copy reads on black, charcoal, or brown pages alike.
 
-Without JavaScript, the reader's system preference picks the copy. The JS bundle's `enhanceImages` points each `picture[data-fw-embed-themed]` at the page's own theme instead, decided as charts decide it (see "Chart display"): the source's `media` becomes `all` on a dark page and `not all` on a light one. It sets it again when the site switches themes on `<html>` or `<body>` or the system preference changes, so a site's theme toggle picks the copy too. Only the copy shown is downloaded.
+Without JavaScript the light copy shows, since most pages are light and a reader's system preference says nothing about the page. The JS bundle's `enhanceImages` points each `picture[data-fw-embed-themed]` at the page's own theme, decided as charts decide it (see "Chart display"): the source's `media` becomes `all` on a dark page and `not all` on a light one. It sets it again when the site switches themes on `<html>` or `<body>` or the system preference changes, so a site's theme toggle picks the copy too. Only the copy shown is downloaded.
 
 ### `vega-lite`
 

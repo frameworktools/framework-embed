@@ -485,8 +485,8 @@ function themeKey(theme) {
 }
 
 // --- themed figures ---
-// An SVG figure with light and dark copies ships as <picture> with a prefers-color-scheme source. The script
-// points the source at the page's own theme instead, so a site's theme toggle picks the copy too.
+// An SVG figure with light and dark copies ships as <picture> whose dark source is off (media="not all"). The script
+// turns it on when the page is dark, and a site's theme toggle switches it.
 
 const themedPictures = new Set();
 

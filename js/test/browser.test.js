@@ -168,10 +168,10 @@ describe('figures with light and dark copies', () => {
     const source = (host) => host.querySelector('picture[data-fw-embed-themed] > source');
     const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-    it('ships a prefers-color-scheme source for pages without the script', () => {
+    it('shows the light copy on pages without the script', () => {
         const host = document.createElement('div');
         host.innerHTML = render(themed);
-        expect(source(host).getAttribute('media')).toBe('(prefers-color-scheme: dark)');
+        expect(source(host).getAttribute('media')).toBe('not all');
         expect(source(host).getAttribute('srcset')).toBe(themed.image.dark_url);
         expect(host.querySelector('img').getAttribute('src')).toBe(themed.image.light_url);
         expect(host.querySelector('.fw-embed__media--themed')).not.toBeNull();
@@ -225,6 +225,6 @@ describe('figures with light and dark copies', () => {
     it("a live chart's fallback image uses the copies", () => {
         const chart = load('r-ggplot-vega');
         const html = render({ ...chart, image: { ...chart.image, light_url: 'https://framework.pub/l.svg', dark_url: 'https://framework.pub/d.svg' } });
-        expect(html).toContain('<source srcset="https://framework.pub/d.svg" media="(prefers-color-scheme: dark)"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"');
+        expect(html).toContain('<source srcset="https://framework.pub/d.svg" media="not all"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"');
     });
 });
