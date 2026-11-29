@@ -1420,51 +1420,59 @@ function rgbaOf(foreground) {
   if (hex) return [...hex[1].match(/../g).map((pair) => parseInt(pair, 16)), 1];
   return null;
 }
-function darkGrey(value, foreground) {
+var round3 = (n) => Math.round(n * 1e3) / 1e3;
+function darkGrey(value, foreground, background = null) {
   const grey = greyLevel(value);
   const fg = rgbaOf(foreground);
   if (grey === null || fg === null) return value;
-  const alpha = Math.round((1 - grey.level / 255) * grey.alpha * fg[3] * 1e3) / 1e3;
-  return `rgba(${fg[0]}, ${fg[1]}, ${fg[2]}, ${alpha})`;
+  const share = 1 - grey.level / 255;
+  const bg = background === null || background === void 0 ? null : rgbaOf(background);
+  if (bg === null || bg[3] === 0) return `rgba(${fg[0]}, ${fg[1]}, ${fg[2]}, ${round3(share * grey.alpha * fg[3])})`;
+  const [r, g, b] = [0, 1, 2].map((i) => {
+    const text2 = bg[i] + (fg[i] - bg[i]) * fg[3];
+    return Math.round(bg[i] + (text2 - bg[i]) * share);
+  });
+  return `rgba(${r}, ${g}, ${b}, ${round3(grey.alpha)})`;
 }
-function mapProperties(node, foreground) {
+function mapProperties(node, colors) {
   if (!node || typeof node !== "object" || Array.isArray(node)) return;
   for (const [key, item] of Object.entries(node)) {
-    if (COLOR_PROPERTIES.includes(key) && typeof item === "string") node[key] = darkGrey(item, foreground);
-    else if (item && typeof item === "object" && !Array.isArray(item) && key !== "tooltip") mapProperties(item, foreground);
+    if (COLOR_PROPERTIES.includes(key) && typeof item === "string") node[key] = darkGrey(item, colors.foreground, colors.background);
+    else if (item && typeof item === "object" && !Array.isArray(item) && key !== "tooltip") mapProperties(item, colors);
   }
 }
-function mapEncoding(encoding, foreground) {
+function mapEncoding(encoding, colors) {
   if (!encoding || typeof encoding !== "object") return;
   for (const name of COLOR_PROPERTIES) {
     const definition = encoding[name];
     if (!definition || typeof definition !== "object") continue;
-    if (typeof definition.value === "string") definition.value = darkGrey(definition.value, foreground);
+    if (typeof definition.value === "string") definition.value = darkGrey(definition.value, colors.foreground, colors.background);
     for (const condition of [definition.condition].flat()) {
-      if (condition && typeof condition === "object" && typeof condition.value === "string") condition.value = darkGrey(condition.value, foreground);
+      if (condition && typeof condition === "object" && typeof condition.value === "string") condition.value = darkGrey(condition.value, colors.foreground, colors.background);
     }
   }
 }
-function mapView(node, foreground, depth) {
+function mapView(node, colors, depth) {
   if (depth > 64 || !node || typeof node !== "object") return;
   if (Array.isArray(node)) {
-    node.forEach((item) => mapView(item, foreground, depth + 1));
+    node.forEach((item) => mapView(item, colors, depth + 1));
     return;
   }
   for (const [key, item] of Object.entries(node)) {
     if (SKIP.has(key)) continue;
-    if (key === "mark") mapProperties(item, foreground);
-    else if (key === "encoding") mapEncoding(item, foreground);
-    else mapView(item, foreground, depth + 1);
+    if (key === "mark") mapProperties(item, colors);
+    else if (key === "encoding") mapEncoding(item, colors);
+    else mapView(item, colors, depth + 1);
   }
 }
 function darkLiteralColors(spec, foreground, options = {}) {
   if (!spec || typeof spec !== "object" || Array.isArray(spec) || rgbaOf(foreground) === null) return spec;
+  const colors = { foreground, background: options.background ?? null };
   const copy = JSON.parse(JSON.stringify(spec));
-  mapView(copy, foreground, 0);
+  mapView(copy, colors, 0);
   if (options.config !== false && copy.config && typeof copy.config === "object") {
-    for (const type of MARK_TYPES) mapProperties(copy.config[type], foreground);
-    for (const style of Object.values(copy.config.style ?? {})) mapProperties(style, foreground);
+    for (const type of MARK_TYPES) mapProperties(copy.config[type], colors);
+    for (const style of Object.values(copy.config.style ?? {})) mapProperties(style, colors);
   }
   return copy;
 }
@@ -1929,6 +1937,13 @@ function luminance([r, g, b]) {
 function styleOf(element) {
   return typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
 }
+function pageBackground(element) {
+  for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+    const color = parseColor(styleOf(node)?.backgroundColor);
+    if (color && color[3] >= 0.5) return color;
+  }
+  return null;
+}
 function prefersDark(element) {
   for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
     const theme = node.getAttribute("data-theme");
@@ -1936,10 +1951,8 @@ function prefersDark(element) {
     if (node.classList.contains("dark")) return true;
     if (node.classList.contains("light")) return false;
   }
-  for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
-    const color = parseColor(styleOf(node)?.backgroundColor);
-    if (color && color[3] >= 0.5) return luminance(color) < 0.2;
-  }
+  const background = pageBackground(element);
+  if (background) return luminance(background) < 0.2;
   const scheme = (styleOf(element)?.colorScheme ?? "").trim().split(/\s+/);
   if (scheme.length === 1 && (scheme[0] === "dark" || scheme[0] === "light")) return scheme[0] === "dark";
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -2025,8 +2038,11 @@ function chartTheme(container) {
   const mutedColor = rgba(muted);
   const borderColor = rgba(border);
   const dark = prefersDark(container);
+  const background = pageBackground(container);
   return {
     dark,
+    // The page's background as an opaque color, for literal greys on a dark page; null when none is found.
+    background: background ? `rgb(${background[0]}, ${background[1]}, ${background[2]})` : null,
     config: {
       background: "transparent",
       font,
@@ -2041,7 +2057,7 @@ function chartTheme(container) {
   };
 }
 function themedSpec(spec, theme) {
-  return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color) : spec);
+  return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color, { background: theme.background ?? null }) : spec);
 }
 function chartOptions(container, theme = chartTheme(container)) {
   return {
@@ -2286,6 +2302,7 @@ export {
   loadVegaEmbed,
   matchArtifactUrl,
   mount,
+  pageBackground,
   parseColor,
   prefersDark,
   referencesUrl,

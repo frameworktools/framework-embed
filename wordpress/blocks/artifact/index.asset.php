@@ -7,5 +7,5 @@
 
 return array(
 	'dependencies' => array( 'framework-embed', 'wp-api-fetch', 'wp-block-editor', 'wp-blocks', 'wp-components', 'wp-element', 'wp-i18n' ),
-	'version'      => '0.13.0',
+	'version'      => '0.13.1',
 );
