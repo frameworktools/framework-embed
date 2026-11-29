@@ -100,6 +100,20 @@ export function darkLiteralColors(spec: Record<string, unknown>, foreground: str
 export function darkGrey(value: string, foreground: string | [number, number, number, number?]): string;
 /** The level (0-255) and alpha of a CSS color whose red, green, and blue are equal, or null. */
 export function greyLevel(value: string): { level: number; alpha: number } | null;
+export interface FacetLayout { view: Record<string, unknown>; panel: Record<string, unknown>; wrap: boolean; columns: number; count: number | null; spacing: number; encoded: boolean }
+export interface FitPlan { columns: number; panel: number; height: number }
+/** Sizing constants for fitted facets: estimated overhead, spacing, minimum panel width, aspect, and height bounds. */
+export const FIT: Readonly<{ overhead: number; spacing: number; minPanel: number; aspect: number; minHeight: number; maxHeight: number; floor: number }>;
+/** The one facet a Vega-Lite spec can fit to its container, or null when it keeps its own size. */
+export function facetLayout(spec: Record<string, unknown>): FacetLayout | null;
+/** Columns, panel width, and panel height for a container width. */
+export function fitPlan(layout: FacetLayout, width: number, overhead?: number): FitPlan;
+/** Panel height for a panel width: FIT.aspect times the width, within FIT.minHeight and FIT.maxHeight. */
+export function heightFor(panel: number): number;
+/** A copy of the spec with the planned panel size and columns. */
+export function fittedSpec(spec: Record<string, unknown>, layout: FacetLayout, plan: FitPlan): Record<string, unknown>;
+/** Draws with vegaEmbed, sizing a facet to `width`, measuring, and correcting once. The result has `fitted` when it fit. */
+export function fitChart(vegaEmbed: (element: Element, spec: Record<string, unknown>, options: Record<string, unknown>) => Promise<any>, element: Element, spec: Record<string, unknown>, options: Record<string, unknown>, width: number): Promise<any>;
 export function textTooltip(): (handler: unknown, event: MouseEvent | null, item: unknown, value: unknown) => void;
 export function defineElement(name?: string): boolean;
 /** Opens closed .fw-embed__details before printing and closes them afterward. */

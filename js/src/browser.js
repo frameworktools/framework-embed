@@ -2,6 +2,7 @@
 import { render } from './render.js';
 import { DEFAULT_HOSTS, embedRequestUrl } from './url.js';
 import { darkLiteralColors } from './chart-colors.js';
+import { fitChart } from './chart-fit.js';
 
 // Exact versions, each published months before this package; vega-embed needs the vega and vega-lite globals.
 export const DEFAULT_VEGA_SCRIPTS = Object.freeze([
@@ -386,7 +387,8 @@ function isVegaLite(spec) {
     return 'mark' in spec || 'layer' in spec;
 }
 
-// Single Vega-Lite views without a width fill their container. Composite views keep their own sizes.
+// Single Vega-Lite views without a width fill their container. Facets fit through fitChart() (chart-fit.js); other
+// composite views keep their own sizes.
 export function responsiveSpec(spec) {
     if (!isVegaLite(spec) || spec.width !== undefined || COMPOSITE.some((key) => key in spec)) return spec;
     const encoding = spec.encoding ?? {};
@@ -494,6 +496,29 @@ function watchThemes() {
     if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleThemeCheck);
 }
 
+// Re-draws fitted facets when their container's width changes, a quarter second after the last change.
+let resizeObserver = null;
+const resizeTimers = new Map();
+
+function resized(container) {
+    resizeTimers.delete(container);
+    const state = drawn.get(container);
+    if (!container.isConnected || !state) { resizeObserver?.unobserve(container); return; }
+    const view = container.querySelector('.fw-embed__chart-view');
+    if (state.width !== null && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
+}
+
+function watchSize(container) {
+    if (typeof ResizeObserver !== 'function') return;
+    resizeObserver ??= new ResizeObserver((entries) => {
+        for (const { target } of entries) {
+            clearTimeout(resizeTimers.get(target));
+            resizeTimers.set(target, setTimeout(() => resized(target), 250));
+        }
+    });
+    resizeObserver.observe(container);
+}
+
 async function drawChart(container) {
     const previous = drawn.get(container);
     const generation = (previous?.generation ?? 0) + 1;
@@ -513,16 +538,19 @@ async function drawChart(container) {
         previous?.result?.finalize?.();
         old?.remove();
         container.prepend(view);
-        const result = await vegaEmbed(view, themedSpec(spec, theme), chartOptions(container, theme));
+        const width = view.clientWidth;
+        const result = await fitChart(vegaEmbed, view, themedSpec(spec, theme), chartOptions(container, theme), width);
         view.style.minHeight = '';
         if (drawn.get(container)?.generation !== generation) { result?.finalize?.(); return; }
-        drawn.set(container, { generation, key: themeKey(theme), result });
+        drawn.set(container, { generation, key: themeKey(theme), result, width: result?.fitted ? width : null });
+        if (result?.fitted) watchSize(container);
         container.querySelector('.fw-embed__fallback')?.classList.add('fw-embed__sr-only');
         container.dataset.fwEmbedChartState = 'ready';
         watchThemes();
     } catch (error) {
         if (drawn.get(container)?.generation !== generation) return;
         drawn.delete(container);
+        resizeObserver?.unobserve(container);
         container.querySelector('.fw-embed__chart-view')?.remove();
         container.querySelector('.fw-embed__fallback')?.classList.remove('fw-embed__sr-only');
         container.dataset.fwEmbedChartState = 'error';

@@ -43,4 +43,4 @@
 
 `js/index.d.ts` declares every export.
 
-Charts use Vega's expression interpreter, a loader that blocks external URLs, and text-only tooltips. See "Chart safety" in `SPEC.md`. Charts inherit their theme, font, and colors from the page, fill the figure width, and redraw when the page switches between light and dark themes. See "Chart display" in `SPEC.md`.
+Charts use Vega's expression interpreter, a loader that blocks external URLs, and text-only tooltips. See "Chart safety" in `SPEC.md`. Charts inherit their theme, font, and colors from the page, fill the figure width (a faceted chart shares it among its panels and redraws when it changes), and redraw when the page switches between light and dark themes. See "Chart display" in `SPEC.md`.
