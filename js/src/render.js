@@ -1191,13 +1191,20 @@ function imageMedia(value, alt) {
     // Vector figures scale to the figure's width; raster figures stop at their natural size.
     const type = text(image.content_type);
     const vector = type !== null && asciiLower(type).startsWith('image/svg+xml');
-    let tag = `<img class="fw-embed__img${vector ? ' fw-embed__img--vector' : ''}" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"`;
+    // An SVG figure's display copies: light (transparent) and dark. Both, or neither.
+    const light = safeUrl(image.light_url);
+    const dark = safeUrl(image.dark_url);
+    const themed = light !== null && dark !== null && !dark.endsWith(',');
+    let tag = `<img class="fw-embed__img${vector ? ' fw-embed__img--vector' : ''}" src="${escapeHtml(themed ? light : src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"`;
     if (Number.isInteger(image.width) && image.width > 0 && Number.isInteger(image.height) && image.height > 0) {
         tag += ` width="${image.width}" height="${image.height}"`;
         // A tall vector figure narrows so its height stays within 80vh.
         if (vector) tag += ` style="max-width: min(100%, calc(80vh * ${image.width} / ${image.height}))"`;
     }
-    return `<div class="fw-embed__media">${tag}></div>`;
+    if (!themed) return `<div class="fw-embed__media">${tag}></div>`;
+    // Without the script the reader's preference picks the copy; the script follows the page's own theme.
+    return `<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed>`
+        + `<source srcset="${escapeHtml(dark)}" media="(prefers-color-scheme: dark)">${tag}></picture></div>`;
 }
 
 // The specification for the script to draw, over a fallback: the chart's static image when it has a safe

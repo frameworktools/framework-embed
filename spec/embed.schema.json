@@ -57,7 +57,9 @@
             "url": { "type": "string" },
             "content_type": { "type": ["string", "null"] },
             "width": { "type": ["integer", "null"], "minimum": 1 },
-            "height": { "type": ["integer", "null"], "minimum": 1 }
+            "height": { "type": ["integer", "null"], "minimum": 1 },
+            "light_url": { "type": ["string", "null"], "description": "An SVG figure's light display copy: the figure without its white background." },
+            "dark_url": { "type": ["string", "null"], "description": "An SVG figure's dark display copy, redrawn to read on any dark page." }
           }
         }
       ]

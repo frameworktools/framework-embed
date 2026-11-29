@@ -62,6 +62,7 @@ export function mount(element, doc, options = {}) {
     enhanceCopy(element);
     enhanceOutput(element);
     enhanceTrees(element);
+    enhanceImages(element);
     return element.firstElementChild;
 }
 
@@ -483,8 +484,36 @@ function themeKey(theme) {
     return JSON.stringify(theme);
 }
 
+// --- themed figures ---
+// An SVG figure with light and dark copies ships as <picture> with a prefers-color-scheme source. The script
+// points the source at the page's own theme instead, so a site's theme toggle picks the copy too.
+
+const themedPictures = new Set();
+
+function applyPictureTheme(picture) {
+    const source = picture.querySelector('source');
+    if (!source) return;
+    const media = prefersDark(picture) ? 'all' : 'not all';
+    if (source.media !== media) source.media = media;
+}
+
+export function enhanceImages(root = document) {
+    if (typeof document === 'undefined') return 0;
+    const pictures = [...root.querySelectorAll('picture[data-fw-embed-themed]')];
+    for (const picture of pictures) {
+        themedPictures.add(picture);
+        applyPictureTheme(picture);
+    }
+    if (pictures.length > 0) watchThemes();
+    return pictures.length;
+}
+
 function recheckThemes() {
     themeScheduled = false;
+    for (const picture of themedPictures) {
+        if (!picture.isConnected) { themedPictures.delete(picture); continue; }
+        applyPictureTheme(picture);
+    }
     for (const [container, state] of drawn) {
         if (!container.isConnected) { state.result?.finalize?.(); drawn.delete(container); continue; }
         if (themeKey(chartTheme(container)) !== state.key) drawChart(container);
@@ -497,7 +526,7 @@ function scheduleThemeCheck() {
     (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : setTimeout)(recheckThemes);
 }
 
-// Re-draws charts when the site switches themes on <html> or <body>, or the OS preference changes.
+// Re-draws charts and re-picks themed figures when the site switches themes on <html> or <body>, or the OS preference changes.
 function watchThemes() {
     if (themeObserver || typeof MutationObserver !== 'function') return;
     themeObserver = new MutationObserver(scheduleThemeCheck);

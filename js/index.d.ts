@@ -15,7 +15,7 @@ export interface EmbedDocument {
     attribution?: { text: string; url: string } | null;
     data?: Record<string, unknown> | null;
     spec?: Record<string, unknown> | null;
-    image?: { url: string; content_type?: string | null; width?: number | null; height?: number | null } | null;
+    image?: { url: string; content_type?: string | null; width?: number | null; height?: number | null; light_url?: string | null; dark_url?: string | null } | null;
     [field: string]: unknown;
 }
 
@@ -77,6 +77,8 @@ export function enhanceCopy(root?: ParentNode): void;
 export function enhanceOutput(root?: ParentNode): void;
 /** Clips long project structures under root and shows their Show more button. */
 export function enhanceTrees(root?: ParentNode): void;
+/** Points themed figures (light and dark copies) at the page's theme, and follows it when it changes. Returns how many. */
+export function enhanceImages(root?: ParentNode): number;
 export function loadVegaEmbed(): Promise<NonNullable<Config['vegaEmbed']>>;
 /** Light or dark from the page: markers, then background luminance, then color-scheme, then the OS. */
 export function prefersDark(element: Element): boolean;

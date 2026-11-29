@@ -249,6 +249,9 @@
 
 /* Figures assume a white background in both themes: a thin white band, no card. */
 .fw-embed__media { background: #fff; padding: 0.25em; line-height: 0; }
+/* A figure with light and dark copies sits on the page itself: the light copy is transparent, the dark one reads on any dark page. */
+.fw-embed__media--themed { background: transparent; }
+.fw-embed__media--themed > picture { display: block; }
 /* Raster figures scale down to fit and stop at their natural width. Tall figures stop at 80vh. */
 .fw-embed__img { display: block; width: auto; height: auto; max-width: 100%; max-height: 80vh; margin: 0 auto; }
 /* Vector figures fill the width; a figure capped by height keeps its proportions. */
