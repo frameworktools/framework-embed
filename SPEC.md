@@ -48,7 +48,7 @@ Private, password-protected, missing, and deleted artifacts return `404` with `C
 - `kind` is `model`, `table`, `test`, `code_snippet`, `dag`, `tree`, `image`, `vega-lite`, or `page`. Renderers treat unknown values as `page`.
 - `data` is set for `code_snippet` with the normalized snippet (see `code_snippet` below), for `dag` with the laid-out graph (see `dag` below), for `tree` with the sorted folder tree (see `tree` below), and for `model`, `table`, and `test` using the normalized representation from `ArtifactRepresentation::parse` (tables capped at 10, rows at 1,000, columns at 50, with `truncated`, `row_count`, `column_count`, and `precision_note`).
 - `spec` is set for `vega-lite` and contains the Vega-Lite specification with inlined data.
-- `image` contains `url`, `content_type`, `width`, and `height`. It is set for `image`. It is optional for `vega-lite`, where it is a static rendering of the same chart, such as the SVG a ggplot was drawn to, shown wherever the chart cannot draw (see `vega-lite` below). It may be set for other kinds in future updates as a fallback. `width` and `height` may be `null`.
+- `image` contains `url`, `content_type`, `width`, and `height`, and for an SVG figure optionally `light_url` and `dark_url`. It is set for `image`. It is optional for `vega-lite`, where it is a static rendering of the same chart, such as the SVG a ggplot was drawn to, shown wherever the chart cannot draw (see `vega-lite` below). It may be set for other kinds in future updates as a fallback. `width` and `height` may be `null`. `light_url` and `dark_url` are display copies Cloud writes when an SVG figure is published: the light copy is the figure without its white background, and the dark copy is redrawn to read on any dark page. Both are absent in older documents and for other figures. `url` stays the figure as published.
 - `page` covers HTML documents, Quarto sites, PDFs, data files, and other outputs. Renderers display a link card with the title, description, author, and attribution link.
 - `author`, `author.url`, `title`, and `description` may be `null`. The artifact's owner sets what embeds show on Framework Cloud, and Cloud leaves out what they turn off (see "Display settings"). New optional fields may appear within `v1`, and renderers ignore unknown fields.
 - `alt` is a one-sentence text description for screen readers and image alt text.
@@ -155,7 +155,7 @@ The JavaScript and PHP renderers produce identical HTML for each embed document,
 - `code_snippet`: a bordered panel with a header, the code blocks, and the output blocks between them, then links to the notebook and model.
 - `dag`: an inline SVG of the graph and a legend of its roles, then disclosures for its description, analysis, DAGitty specification, and code.
 - `tree`: a monospace folder tree with box-drawing guides, folders as nested disclosures, and notes in a column.
-- `image`: `<img src alt loading="lazy">`.
+- `image`: `<img src alt loading="lazy">`, inside `<picture>` with a dark source when the figure has light and dark copies.
 - `vega-lite`: `<div class="fw-embed__chart" data-fw-embed-chart>` containing the specification in `<script type="application/json">` and a fallback: the chart's static image when the document has one, otherwise its alt text and a link to the artifact. The JavaScript bundle renders the chart with `vega-embed`, which replaces the fallback. Without JavaScript, the fallback remains visible.
 - `page`: a link card.
 
@@ -601,6 +601,18 @@ The tree uses `--fw-embed-code`, so the box-drawing guides join. Guides are fain
 
 A figure whose `image.content_type` starts with `image/svg+xml` (ASCII case-insensitive) is a vector figure and gets `fw-embed__img--vector`. Vector figures fill the figure's width. When `width` and `height` are known, the `style` attribute caps the width at `80vh` times the aspect ratio, so a tall figure narrows instead of being letterboxed. Other figures are raster figures. They scale down to fit the figure and never grow past their natural width. Every figure's height stops at `80vh`, keeping its proportions. The media panel is white in both themes, with a thin `0.25em` band around the figure.
 
+#### Light and dark copies
+
+When `image.light_url` and `image.dark_url` are both safe URLs, and `dark_url` does not end with a comma (it goes in a `srcset`), the image is written inside `<picture>`. The `<img>` shows the light copy, and a `<source>` offers the dark copy to readers whose system prefers dark:
+
+```html
+<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed><source srcset="{image.dark_url}" media="(prefers-color-scheme: dark)"><img class="fw-embed__img fw-embed__img--vector" src="{image.light_url}" alt="{alt}" loading="lazy" decoding="async" width="672" height="480" style="max-width: min(100%, calc(80vh * 672 / 480))"></picture></div>
+```
+
+The `<img>` attributes are the same as without copies, with `src` set to `light_url`. When either URL is missing or unsafe, the image is written as above, from `url`, and neither copy is used. The themed panel is transparent: the light copy has no background of its own, and the dark copy reads on black, charcoal, or brown pages alike.
+
+Without JavaScript, the reader's system preference picks the copy. The JS bundle's `enhanceImages` points each `picture[data-fw-embed-themed]` at the page's own theme instead, decided as charts decide it (see "Chart display"): the source's `media` becomes `all` on a dark page and `not all` on a light one. It sets it again when the site switches themes on `<html>` or `<body>` or the system preference changes, so a site's theme toggle picks the copy too. Only the copy shown is downloaded.
+
 ### `vega-lite`
 
 ```html
@@ -619,7 +631,7 @@ When the document has an `image` with a safe `url`, the fallback is that image i
 </div>
 ```
 
-`image` is a static rendering of the same chart. It shows wherever the chart does not draw: without JavaScript, in feed readers and email, on sites that do not load Vega, while the chart loads, and when the chart fails or is refused (see "Chart safety"). With `width` and `height`, it holds the chart's space while the chart loads, so the page does not jump. It sits on the same white panel as an `image` figure, since a static chart usually has dark text drawn into it. Print uses the image rather than the drawn chart. An `image` without a safe `url` is ignored and the paragraph fallback is written.
+`image` is a static rendering of the same chart. With light and dark copies it is written as in "Light and dark copies". It shows wherever the chart does not draw: without JavaScript, in feed readers and email, on sites that do not load Vega, while the chart loads, and when the chart fails or is refused (see "Chart safety"). With `width` and `height`, it holds the chart's space while the chart loads, so the page does not jump. It sits on the same panel as an `image` figure: white, since a static chart usually has dark text drawn into it, or transparent with light and dark copies. Print uses the image rather than the drawn chart. An `image` without a safe `url` is ignored and the paragraph fallback is written.
 
 The specification is written exactly as JavaScript's `JSON.stringify` writes it. That means shortest round-trip numbers in ECMAScript `Number::toString` form, integer-like keys first in ascending order, and only `"`, `\`, and control characters escaped. Then `<`, `>`, `&`, U+2028, and U+2029 become `<`, `>`, `&`, ` `, and ` `, so the text cannot close the `<script>` element. The JS bundle draws the chart with vega-embed and moves the fallback paragraph to a screen-reader-only class. While a chart with an image fallback loads, the view is laid out at the container's width but hidden, and the image keeps showing. Once the container's `data-fw-embed-chart-state` is `ready`, the stylesheet hides the image from the screen, keeping its `alt` for screen readers, and the chart sits on the figure's own background.
 
@@ -765,7 +777,7 @@ The stylesheet themes through these custom properties, set on `.fw-embed` or any
 | `--fw-embed-tip-bg` | `#1f2229` in both modes | Variable tip background |
 | `--fw-embed-tip-fg` | `#f4f5f7` in both modes | Variable tip text |
 
-Muted text, borders, and rules mix the current text color with transparency, so they suit light and dark pages. The accent and warning colors change under `prefers-color-scheme: dark` and under a `data-theme="dark"` or `.dark` ancestor. A `data-theme="light"` or `.light` ancestor keeps the light colors. The defaults are declared with `:where()`, so any host rule that sets a property wins. Image artifacts sit on a white panel in both themes.
+Muted text, borders, and rules mix the current text color with transparency, so they suit light and dark pages. The accent and warning colors change under `prefers-color-scheme: dark` and under a `data-theme="dark"` or `.dark` ancestor. A `data-theme="light"` or `.light` ancestor keeps the light colors. The defaults are declared with `:where()`, so any host rule that sets a property wins. Image artifacts sit on a white panel in both themes, except SVG figures with light and dark copies, which sit on the page.
 
 Numbers use `--fw-embed-mono`: numeric table cells (`td.fw-embed__num`), numeric statistic values (`dd.fw-embed__num`), and the counts in notes (`span.fw-embed__num`), at 0.92em of the surrounding text with tabular figures. Labels, headers, and prose keep the host font. The default stack starts with JetBrains Mono. The stylesheet declares it with `@font-face`, weights 400 and 600, from `@fontsource/jetbrains-mono` 5.2.8 on jsDelivr, with `font-display: swap`. Its `unicode-range` is Basic Latin plus the no-break space, en and em dashes, and the minus sign. That covers the letters in interval cells ("to") and formulas, which share the mono stack. A site that sets `--fw-embed-mono` to another stack never downloads the font.
 

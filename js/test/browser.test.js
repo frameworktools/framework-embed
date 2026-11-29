@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chartTheme, configure, defineElement, enhanceCharts, enhanceTrees, mount, prefersDark, responsiveSpec } from '../src/browser.js';
+import { chartTheme, configure, defineElement, enhanceCharts, enhanceImages, enhanceTrees, mount, prefersDark, responsiveSpec } from '../src/browser.js';
+import { render } from '../src/render.js';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../spec/fixtures');
 const load = (name) => JSON.parse(readFileSync(join(fixtures, name + '.json'), 'utf8'));
@@ -159,5 +160,71 @@ describe('snippet output toggle', () => {
         const host = document.createElement('div');
         mount(host, load('python-snippet'), { lazy: false });
         expect(host.querySelector('[data-fw-output]').textContent).toBe('Hide output');
+    });
+});
+
+describe('figures with light and dark copies', () => {
+    const themed = load('r-ggplot-themed');
+    const source = (host) => host.querySelector('picture[data-fw-embed-themed] > source');
+    const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    it('ships a prefers-color-scheme source for pages without the script', () => {
+        const host = document.createElement('div');
+        host.innerHTML = render(themed);
+        expect(source(host).getAttribute('media')).toBe('(prefers-color-scheme: dark)');
+        expect(source(host).getAttribute('srcset')).toBe(themed.image.dark_url);
+        expect(host.querySelector('img').getAttribute('src')).toBe(themed.image.light_url);
+        expect(host.querySelector('.fw-embed__media--themed')).not.toBeNull();
+    });
+
+    it("follows the page's theme marker and its toggle", async () => {
+        document.documentElement.classList.remove('dark');
+        const host = document.createElement('div');
+        document.body.append(host);
+        mount(host, themed);
+        expect(source(host).media).toBe('not all');
+
+        document.documentElement.classList.add('dark');
+        await vi.waitFor(() => expect(source(host).media).toBe('all'));
+        document.documentElement.classList.remove('dark');
+        await vi.waitFor(() => expect(source(host).media).toBe('not all'));
+    });
+
+    it('reads a dark page background', () => {
+        const page = document.createElement('div');
+        page.style.backgroundColor = 'rgb(43, 32, 25)';
+        page.innerHTML = render(themed);
+        document.body.append(page);
+        expect(enhanceImages(page)).toBe(1);
+        expect(source(page).media).toBe('all');
+    });
+
+    it('enhances server-rendered markup and forgets removed figures', async () => {
+        document.body.innerHTML = render(themed);
+        expect(enhanceImages(document)).toBe(1);
+        document.body.innerHTML = '';
+        document.documentElement.dataset.theme = 'dark';
+        await nextFrame();
+        delete document.documentElement.dataset.theme;
+        expect(enhanceImages(document)).toBe(0);
+    });
+
+    it('renders a plain image when either copy is missing or unsafe', () => {
+        for (const image of [
+            { ...themed.image, dark_url: undefined },
+            { ...themed.image, light_url: null },
+            { ...themed.image, dark_url: 'javascript:alert(1)' },
+            { ...themed.image, dark_url: 'https://framework.pub/dark.svg,' },
+        ]) {
+            const html = render({ ...themed, image });
+            expect(html).not.toContain('<picture');
+            expect(html).toContain(`src="${themed.image.url}"`);
+        }
+    });
+
+    it("a live chart's fallback image uses the copies", () => {
+        const chart = load('r-ggplot-vega');
+        const html = render({ ...chart, image: { ...chart.image, light_url: 'https://framework.pub/l.svg', dark_url: 'https://framework.pub/d.svg' } });
+        expect(html).toContain('<source srcset="https://framework.pub/d.svg" media="(prefers-color-scheme: dark)"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"');
     });
 });

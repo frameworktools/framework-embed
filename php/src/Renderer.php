@@ -1413,7 +1413,11 @@ final class Renderer
         // Vector figures scale to the figure's width; raster figures stop at their natural size.
         $type = self::text($image['content_type'] ?? null);
         $vector = $type !== null && str_starts_with(strtolower($type), 'image/svg+xml');
-        $tag = '<img class="fw-embed__img' . ($vector ? ' fw-embed__img--vector' : '') . '" src="' . self::e($src) . '" alt="' . self::e($alt) . '" loading="lazy" decoding="async"';
+        // An SVG figure's display copies: light (transparent) and dark. Both, or neither.
+        $light = self::safeUrl($image['light_url'] ?? null);
+        $dark = self::safeUrl($image['dark_url'] ?? null);
+        $themed = $light !== null && $dark !== null && ! str_ends_with($dark, ',');
+        $tag = '<img class="fw-embed__img' . ($vector ? ' fw-embed__img--vector' : '') . '" src="' . self::e($themed ? $light : $src) . '" alt="' . self::e($alt) . '" loading="lazy" decoding="async"';
         $width = $image['width'] ?? null;
         $height = $image['height'] ?? null;
         if (Format::isInteger($width) && $width > 0 && Format::isInteger($height) && $height > 0) {
@@ -1424,7 +1428,13 @@ final class Renderer
             }
         }
 
-        return '<div class="fw-embed__media">' . $tag . '></div>';
+        if (! $themed) {
+            return '<div class="fw-embed__media">' . $tag . '></div>';
+        }
+
+        // Without the script the reader's preference picks the copy; the script follows the page's own theme.
+        return '<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed>'
+            . '<source srcset="' . self::e($dark) . '" media="(prefers-color-scheme: dark)">' . $tag . '></picture></div>';
     }
 
     /**

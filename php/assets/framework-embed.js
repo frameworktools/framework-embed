@@ -1222,12 +1222,16 @@ function imageMedia(value, alt) {
   if (src === null) return null;
   const type = text(image.content_type);
   const vector = type !== null && asciiLower(type).startsWith("image/svg+xml");
-  let tag = `<img class="fw-embed__img${vector ? " fw-embed__img--vector" : ""}" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"`;
+  const light = safeUrl(image.light_url);
+  const dark = safeUrl(image.dark_url);
+  const themed = light !== null && dark !== null && !dark.endsWith(",");
+  let tag = `<img class="fw-embed__img${vector ? " fw-embed__img--vector" : ""}" src="${escapeHtml(themed ? light : src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"`;
   if (Number.isInteger(image.width) && image.width > 0 && Number.isInteger(image.height) && image.height > 0) {
     tag += ` width="${image.width}" height="${image.height}"`;
     if (vector) tag += ` style="max-width: min(100%, calc(80vh * ${image.width} / ${image.height}))"`;
   }
-  return `<div class="fw-embed__media">${tag}></div>`;
+  if (!themed) return `<div class="fw-embed__media">${tag}></div>`;
+  return `<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed><source srcset="${escapeHtml(dark)}" media="(prefers-color-scheme: dark)">${tag}></picture></div>`;
 }
 function renderChart(doc) {
   if (!isObject(doc.spec)) return null;
@@ -1710,6 +1714,7 @@ function mount(element, doc, options = {}) {
   enhanceCopy(element);
   enhanceOutput(element);
   enhanceTrees(element);
+  enhanceImages(element);
   return element.firstElementChild;
 }
 function enhanceCopy(root = document) {
@@ -2078,8 +2083,32 @@ var themeScheduled = false;
 function themeKey(theme) {
   return JSON.stringify(theme);
 }
+var themedPictures = /* @__PURE__ */ new Set();
+function applyPictureTheme(picture) {
+  const source = picture.querySelector("source");
+  if (!source) return;
+  const media = prefersDark(picture) ? "all" : "not all";
+  if (source.media !== media) source.media = media;
+}
+function enhanceImages(root = document) {
+  if (typeof document === "undefined") return 0;
+  const pictures = [...root.querySelectorAll("picture[data-fw-embed-themed]")];
+  for (const picture of pictures) {
+    themedPictures.add(picture);
+    applyPictureTheme(picture);
+  }
+  if (pictures.length > 0) watchThemes();
+  return pictures.length;
+}
 function recheckThemes() {
   themeScheduled = false;
+  for (const picture of themedPictures) {
+    if (!picture.isConnected) {
+      themedPictures.delete(picture);
+      continue;
+    }
+    applyPictureTheme(picture);
+  }
   for (const [container, state] of drawn) {
     if (!container.isConnected) {
       state.result?.finalize?.();
@@ -2280,6 +2309,7 @@ export {
   embedRequestUrl,
   enhanceCharts,
   enhanceCopy,
+  enhanceImages,
   enhanceOutput,
   enhanceTips,
   enhanceTrees,
