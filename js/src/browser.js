@@ -1,6 +1,7 @@
 // Browser pieces: fetching, mounting, charts, and the <framework-artifact> element.
 import { render } from './render.js';
 import { DEFAULT_HOSTS, embedRequestUrl } from './url.js';
+import { darkLiteralColors } from './chart-colors.js';
 
 // Exact versions, each published months before this package; vega-embed needs the vega and vega-lite globals.
 export const DEFAULT_VEGA_SCRIPTS = Object.freeze([
@@ -441,6 +442,11 @@ export function chartTheme(container) {
     };
 }
 
+// The specification as drawn: on a dark page, literal greys in marks follow the page's text color (chart-colors.js).
+export function themedSpec(spec, theme) {
+    return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color) : spec);
+}
+
 // vega-embed options. Site options come first; the safety options always win.
 export function chartOptions(container, theme = chartTheme(container)) {
     return {
@@ -507,7 +513,7 @@ async function drawChart(container) {
         previous?.result?.finalize?.();
         old?.remove();
         container.prepend(view);
-        const result = await vegaEmbed(view, responsiveSpec(spec), chartOptions(container, theme));
+        const result = await vegaEmbed(view, themedSpec(spec, theme), chartOptions(container, theme));
         view.style.minHeight = '';
         if (drawn.get(container)?.generation !== generation) { result?.finalize?.(); return; }
         drawn.set(container, { generation, key: themeKey(theme), result });
