@@ -327,7 +327,7 @@ function renderModel(doc) {
 function renderTableKind(doc) {
     const data = doc.data;
     if (!isObject(data)) return null;
-    const tables = usableTables(data);
+    const tables = usableTables(data).map(cutTable);
     if (tables.length === 0) return null;
     const parts = tables.map((table) => renderTable(table, tables.length > 1, false, doc, DATA_PLACES, 0, ROW_LIMIT, null));
     const metrics = usableMetrics(data);
@@ -511,6 +511,23 @@ function tableSlice(table) {
     return { first, last };
 }
 
+// The first and last counts a slice keeps under a row limit, as Framework Cloud cuts it: up to half the limit
+// (rounded up) from the first rows, the rest from the end of the last rows, and more first rows when the last
+// part is short.
+export function cutCounts(first, last, limit) {
+    if (first + last <= limit) return [first, last];
+    const keepFirst = last === 0 ? limit : Math.min(first, Math.max(Math.ceil(limit / 2), limit - last));
+    return [keepFirst, Math.min(last, limit - keepFirst)];
+}
+
+// A slice longer than the rows shown keeps both ends, and its slice names the rows kept.
+function cutTable(table) {
+    const slice = tableSlice(table);
+    if (slice === null || table.rows.length <= ROW_LIMIT) return table;
+    const [first, last] = cutCounts(slice.first, slice.last, ROW_LIMIT);
+    return { ...table, rows: [...table.rows.slice(0, first), ...(last > 0 ? table.rows.slice(table.rows.length - last) : [])], slice: { first, last } };
+}
+
 function shownRows(table, start, end) {
     return table.rows.slice(start, end).filter((row) => Array.isArray(row));
 }
@@ -588,8 +605,14 @@ function tableNotes(table, rows, start, doc, rest) {
             : slice.first > 0 && slice.last > 0 ? `the first ${numberSpan(slice.first)} and last ${numberSpan(slice.last)}${of}`
                 : slice.last > 0 ? `the last ${numberSpan(slice.last)}${of}` : `the first ${numberSpan(rows.length)}${of}`;
         const columns = rest === null && columnTotal > table.columns.length ? ` and ${numberSpan(table.columns.length)} of ${numberSpan(columnTotal)} columns` : '';
+        // A profile claims summaries only for the columns that have them, as Framework Cloud's reader does
+        const summarized = table.columns.filter((column) => isObject(column.summary)).length;
+        const rowWord = `${numberSpan(total)} ${total === 1 ? 'row' : 'rows'}`;
+        const profile = summarized === 0 ? `Rows were not published. The table has ${rowWord}.`
+            : summarized < columnTotal ? `Rows were not published. Summaries of ${numberSpan(summarized)} of ${numberSpan(columnTotal)} columns cover all ${rowWord}.`
+                : `Rows were not published. Column summaries cover all ${rowWord}.`;
         notes.push(shown === null
-            ? `<p class="fw-embed__note">Rows were not published. The table has ${numberSpan(total)} rows.${link}</p>`
+            ? `<p class="fw-embed__note">${profile}${link}</p>`
             : `<p class="fw-embed__note">Showing ${shown}${columns}.${link}</p>`);
         if (rest === null && text(table.precision_note) !== null) notes.push(`<p class="fw-embed__note">${escapeHtml(table.precision_note)}</p>`);
         return notes;

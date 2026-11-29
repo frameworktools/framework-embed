@@ -1,0 +1,72 @@
+{
+    "schema": "framework.embed/v1",
+    "key": "tableprofilebare",
+    "version": 1,
+    "latest_version": 1,
+    "kind": "table",
+    "title": "Penguins",
+    "description": null,
+    "alt": "Table with 344 rows and 3 columns: id, species, and mass. Rows were not published.",
+    "url": "https://framework.pub/@ada/admissions/table-profile-bare/versions/1",
+    "embed_url": "https://framework.pub/api/embed/v1/artifacts/tableprofilebare/versions/1",
+    "published_at": "2026-11-16T12:00:00Z",
+    "author": {
+        "name": "Ada Example",
+        "url": "https://framework.pub/@ada"
+    },
+    "provider": {
+        "name": "Framework",
+        "url": "https://framework.pub"
+    },
+    "attribution": {
+        "text": "Framework",
+        "url": "https://framework.pub/@ada/admissions/table-profile-bare/versions/1"
+    },
+    "data": {
+        "schema": "framework.artifact/v1",
+        "kind": "table",
+        "source": {
+            "language": "r",
+            "class": [
+                "tbl_df",
+                "tbl",
+                "data.frame"
+            ]
+        },
+        "model": null,
+        "test": null,
+        "tables": [
+            {
+                "title": "Table",
+                "role": "data",
+                "columns": [
+                    {
+                        "name": "id",
+                        "type": "number"
+                    },
+                    {
+                        "name": "species",
+                        "type": "string"
+                    },
+                    {
+                        "name": "mass",
+                        "type": "number"
+                    }
+                ],
+                "rows": [],
+                "precision_note": null,
+                "row_count": 344,
+                "column_count": 3,
+                "slice": {
+                    "first": 0,
+                    "last": 0
+                },
+                "truncated": true
+            }
+        ],
+        "metrics": [],
+        "truncated": true
+    },
+    "spec": null,
+    "image": null
+}

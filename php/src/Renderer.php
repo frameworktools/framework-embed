@@ -578,7 +578,7 @@ final class Renderer
         if (! self::isObject($data)) {
             return null;
         }
-        $tables = self::usableTables($data);
+        $tables = array_map(self::cutTable(...), self::usableTables($data));
         if ($tables === []) {
             return null;
         }
@@ -887,6 +887,37 @@ final class Renderer
         return ['first' => $first, 'last' => $last];
     }
 
+    /**
+     * The first and last counts a slice keeps under a row limit, as Framework Cloud cuts it: up to half the
+     * limit (rounded up) from the first rows, the rest from the end of the last rows, and more first rows when
+     * the last part is short.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public static function cutCounts(int $first, int $last, int $limit): array
+    {
+        if ($first + $last <= $limit) {
+            return [$first, $last];
+        }
+        $keepFirst = $last === 0 ? $limit : min($first, max((int) ceil($limit / 2), $limit - $last));
+
+        return [$keepFirst, min($last, $limit - $keepFirst)];
+    }
+
+    /** A slice longer than the rows shown keeps both ends, and its slice names the rows kept. */
+    private static function cutTable(array $table): array
+    {
+        $slice = self::tableSlice($table);
+        if ($slice === null || count($table['rows']) <= self::ROW_LIMIT) {
+            return $table;
+        }
+        [$first, $last] = self::cutCounts($slice['first'], $slice['last'], self::ROW_LIMIT);
+        $table['rows'] = array_merge(array_slice($table['rows'], 0, $first), $last > 0 ? array_slice($table['rows'], count($table['rows']) - $last) : []);
+        $table['slice'] = ['first' => $first, 'last' => $last];
+
+        return $table;
+    }
+
     private static function shownRows(array $table, int $start, int $end): array
     {
         return array_values(array_filter(array_slice($table['rows'], $start, max(0, $end - $start)), fn ($row) => is_array($row) && array_is_list($row)));
@@ -1019,8 +1050,16 @@ final class Renderer
             };
             $columns = $rest === null && $columnTotal > count($table['columns'])
                 ? ' and ' . self::numberSpan(count($table['columns'])) . ' of ' . self::numberSpan($columnTotal) . ' columns' : '';
+            // A profile claims summaries only for the columns that have them, as Framework Cloud's reader does
+            $summarized = count(array_filter($table['columns'], fn ($column) => self::isObject($column['summary'] ?? null)));
+            $rowWord = self::numberSpan($total) . ' ' . ($total === 1 ? 'row' : 'rows');
+            $profile = match (true) {
+                $summarized === 0 => 'Rows were not published. The table has ' . $rowWord . '.',
+                $summarized < $columnTotal => 'Rows were not published. Summaries of ' . self::numberSpan($summarized) . ' of ' . self::numberSpan($columnTotal) . ' columns cover all ' . $rowWord . '.',
+                default => 'Rows were not published. Column summaries cover all ' . $rowWord . '.',
+            };
             $notes[] = $shown === null
-                ? '<p class="fw-embed__note">Rows were not published. The table has ' . self::numberSpan($total) . ' rows.' . $link . '</p>'
+                ? '<p class="fw-embed__note">' . $profile . $link . '</p>'
                 : '<p class="fw-embed__note">Showing ' . $shown . $columns . '.' . $link . '</p>';
             if ($rest === null && self::text($table['precision_note'] ?? null) !== null) {
                 $notes[] = '<p class="fw-embed__note">' . self::e($table['precision_note']) . '</p>';
