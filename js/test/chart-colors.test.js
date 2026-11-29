@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import vegaEmbed from 'vega-embed';
 import { darkGrey, darkLiteralColors, greyLevel } from '../src/chart-colors.js';
-import { chartOptions, chartTheme, configure, mount, responsiveSpec, themedSpec } from '../src/browser.js';
+import { chartOptions, chartTheme, configure, mount, pageBackground, responsiveSpec, themedSpec } from '../src/browser.js';
 
 afterEach(() => {
     configure({ vegaEmbed: null });
@@ -11,6 +11,7 @@ afterEach(() => {
 });
 
 const FG = 'rgba(230, 230, 230, 1)';
+const BG = 'rgb(20, 20, 20)';
 
 describe('grey levels', () => {
     it('reads hex, rgb(), hsl(), and CSS names', () => {
@@ -43,6 +44,23 @@ describe('dark greys', () => {
         expect(darkGrey('rgba(0, 0, 0, 0.5)', FG)).toBe('rgba(230, 230, 230, 0.5)');
         expect(darkGrey('#000', [10, 20, 30, 0.8])).toBe('rgba(10, 20, 30, 0.8)');
         expect(darkGrey('#000', '#e4e4e7')).toBe('rgba(228, 228, 231, 1)');
+    });
+
+    it('mixes the page background toward the foreground when the background is known', () => {
+        expect(darkGrey('#FFFFFF', FG, BG)).toBe('rgba(20, 20, 20, 1)');
+        expect(darkGrey('black', FG, BG)).toBe('rgba(230, 230, 230, 1)');
+        expect(darkGrey('#E5E5E5', FG, BG)).toBe('rgba(41, 41, 41, 1)');
+        expect(darkGrey('#808080', '#e4e4e7', 'rgb(24, 24, 27)')).toBe('rgba(126, 126, 129, 1)');
+        expect(darkGrey('rgba(0, 0, 0, 0.5)', FG, BG)).toBe('rgba(230, 230, 230, 0.5)');
+        // A foreground with alpha is laid over the background first.
+        expect(darkGrey('#000', [230, 230, 230, 0.5], [20, 20, 20])).toBe('rgba(125, 125, 125, 1)');
+        expect(darkGrey('#3366FF', FG, BG)).toBe('#3366FF');
+    });
+
+    it('falls back to the foreground at the matching alpha without a background', () => {
+        for (const background of [null, undefined, 'transparent', 'rgba(0, 0, 0, 0)', 'not a color']) {
+            expect(darkGrey('#E5E5E5', FG, background)).toBe('rgba(230, 230, 230, 0.102)');
+        }
     });
 
     it('leaves other colors as they are', () => {
@@ -100,6 +118,32 @@ describe('dark literal colors', () => {
         expect(darkLiteralColors(spec, FG, { config: false }).config).toEqual(spec.config);
     });
 
+    it('keeps pie separators as gaps in the background color', () => {
+        const pie = { mark: { type: 'arc', stroke: '#FFFFFF', strokeWidth: 1 }, encoding: { theta: { field: 'n', type: 'quantitative' }, color: { field: 'g', type: 'nominal' } } };
+        const out = darkLiteralColors(pie, FG, { background: BG });
+        expect(out.mark.stroke).toBe('rgba(20, 20, 20, 1)');
+        expect(out.encoding.color).toEqual(pie.encoding.color);
+    });
+
+    it('draws white labels on colored marks in the background color', () => {
+        const spec = { layer: [
+            { mark: 'bar', encoding: { color: { value: '#3366FF' } } },
+            { mark: { type: 'text', color: 'white' } },
+            { mark: 'text', encoding: { color: { value: '#FFF' } } },
+        ] };
+        const out = darkLiteralColors(spec, FG, { background: BG });
+        expect(out.layer[0].encoding.color.value).toBe('#3366FF');
+        expect(out.layer[1].mark.color).toBe('rgba(20, 20, 20, 1)');
+        expect(out.layer[2].encoding.color.value).toBe('rgba(20, 20, 20, 1)');
+    });
+
+    it('mixes config mark defaults and styles with the background too', () => {
+        const spec = { mark: 'arc', config: { arc: { stroke: 'white' }, style: { band: { fill: '#E5E5E5' } } } };
+        const out = darkLiteralColors(spec, FG, { background: BG });
+        expect(out.config.arc.stroke).toBe('rgba(20, 20, 20, 1)');
+        expect(out.config.style.band.fill).toBe('rgba(41, 41, 41, 1)');
+    });
+
     it('skips selection marks and transforms', () => {
         const spec = { mark: 'point', params: [{ name: 'b', select: { type: 'interval', mark: { fill: '#333333' } } }], transform: [{ calculate: "'#000000'", as: 'c' }] };
         expect(darkLiteralColors(spec, FG)).toEqual(spec);
@@ -138,6 +182,28 @@ describe('drawn charts', () => {
         const drawn = await vegaEmbed(light, themedSpec(spec, chartTheme(light)), chartOptions(light));
         expect(await drawn.view.toSVG()).toContain('fill="#E5E5E5"');
         drawn.view.finalize();
+    });
+
+    it('mixes from the nearest opaque background when the page has one', async () => {
+        const dark = page('dark');
+        const host = dark.closest('[data-theme]');
+        host.style.backgroundColor = 'rgb(20, 20, 20)';
+        expect(pageBackground(dark)).toEqual([20, 20, 20, 1]);
+        const theme = chartTheme(dark);
+        expect(theme.background).toBe('rgb(20, 20, 20)');
+        const pie = { ...spec, layer: [spec.layer[0], { mark: { type: 'text', color: 'white', text: 'label' }, encoding: { x: { datum: 1 }, y: { datum: 1 } } }] };
+        const drawn = themedSpec(pie, theme);
+        expect(drawn.layer[0].mark.fill).toBe('rgba(41, 41, 41, 1)');
+        expect(drawn.layer[1].mark.color).toBe('rgba(20, 20, 20, 1)');
+        const { view } = await vegaEmbed(dark, drawn, chartOptions(dark, theme));
+        expect(await view.toSVG()).toContain('fill="rgba(41, 41, 41, 1)"');
+        view.finalize();
+    });
+
+    it('finds no background through transparent layers to a transparent page', () => {
+        const dark = page('dark');
+        expect(pageBackground(dark)).toBeNull();
+        expect(chartTheme(dark).background).toBeNull();
     });
 
     it('draws the mapped spec again when the page turns dark', async () => {

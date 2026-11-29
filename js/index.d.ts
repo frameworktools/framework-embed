@@ -80,6 +80,8 @@ export function enhanceTrees(root?: ParentNode): void;
 export function loadVegaEmbed(): Promise<NonNullable<Config['vegaEmbed']>>;
 /** Light or dark from the page: markers, then background luminance, then color-scheme, then the OS. */
 export function prefersDark(element: Element): boolean;
+/** The nearest background behind an element that is at least half opaque, as [r, g, b, alpha], or null. */
+export function pageBackground(element: Element): [number, number, number, number] | null;
 /** A vega loader that rejects every load and sanitize call. */
 export const blockingLoader: Readonly<{ load(): Promise<never>; sanitize(): Promise<never>; http(): Promise<never>; file(): Promise<never>; options: object }>;
 /** True when the specification has a string `url` property anywhere. */
@@ -91,13 +93,13 @@ export function chartOptions(container: Element, theme?: { dark: boolean; config
 /** [r, g, b, alpha] for a CSS color, or null. */
 export function parseColor(value: string): [number, number, number, number] | null;
 export function responsiveSpec(spec: Record<string, unknown>): Record<string, unknown>;
-export function chartTheme(container: Element): { dark: boolean; config: Record<string, unknown> };
+export function chartTheme(container: Element): { dark: boolean; background: string | null; config: Record<string, unknown> };
 /** The spec as drawn: responsive, and on a dark page with literal greys in the text color. */
-export function themedSpec(spec: Record<string, unknown>, theme: { dark: boolean; config: Record<string, unknown> }): Record<string, unknown>;
-/** A copy of a Vega-Lite spec for a dark page: literal grey, black, and white mark colors become the foreground at the matching opacity. */
-export function darkLiteralColors(spec: Record<string, unknown>, foreground: string | [number, number, number, number?], options?: { config?: boolean }): Record<string, unknown>;
-/** The color a literal grey becomes on a dark page whose text is `foreground`, or the value unchanged. */
-export function darkGrey(value: string, foreground: string | [number, number, number, number?]): string;
+export function themedSpec(spec: Record<string, unknown>, theme: { dark: boolean; background?: string | null; config: Record<string, unknown> }): Record<string, unknown>;
+/** A copy of a Vega-Lite spec for a dark page: literal grey, black, and white mark colors are mixed from the background toward the foreground, or, without a background, become the foreground at the matching opacity. */
+export function darkLiteralColors(spec: Record<string, unknown>, foreground: string | [number, number, number, number?], options?: { config?: boolean; background?: string | [number, number, number, number?] | null }): Record<string, unknown>;
+/** The color a literal grey becomes on a dark page whose text is `foreground` and background `background`, or the value unchanged. */
+export function darkGrey(value: string, foreground: string | [number, number, number, number?], background?: string | [number, number, number, number?] | null): string;
 /** The level (0-255) and alpha of a CSS color whose red, green, and blue are equal, or null. */
 export function greyLevel(value: string): { level: number; alpha: number } | null;
 export interface FacetLayout { view: Record<string, unknown>; panel: Record<string, unknown>; wrap: boolean; columns: number; count: number | null; spacing: number; encoded: boolean }
