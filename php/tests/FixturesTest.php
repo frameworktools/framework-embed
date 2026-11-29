@@ -41,6 +41,27 @@ final class FixturesTest extends TestCase
         $this->assertSame($expected, Renderer::render(json_decode($json, false)));
     }
 
+    public function test_a_long_slice_is_cut_to_both_ends_as_framework_cloud_cuts_it(): void
+    {
+        $this->assertSame([15, 10], Renderer::cutCounts(30, 10, 25));
+        $this->assertSame([5, 20], Renderer::cutCounts(5, 40, 25));
+        $this->assertSame([13, 12], Renderer::cutCounts(20, 20, 25));
+        $this->assertSame([25, 0], Renderer::cutCounts(30, 0, 25));
+        $this->assertSame([0, 25], Renderer::cutCounts(0, 30, 25));
+        $this->assertSame([3, 3], Renderer::cutCounts(3, 3, 25));
+
+        $full = json_decode(file_get_contents(self::SPEC . '/fixtures/table-slice-long.json'), true);
+        $trimmed = $full;
+        $rows = $full['data']['tables'][0]['rows'];
+        $trimmed['data']['tables'][0]['rows'] = [...array_slice($rows, 0, 13), ...array_slice($rows, -12)];
+        $trimmed['data']['tables'][0]['slice'] = ['first' => 13, 'last' => 12];
+        $html = Renderer::renderJson(json_encode($full));
+        $this->assertSame($html, Renderer::renderJson(json_encode($trimmed)));
+        $this->assertStringContainsString('Showing the first <span class="fw-embed__num">13</span> and last <span class="fw-embed__num">12</span> of <span class="fw-embed__num">100</span> rows.', $html);
+        $this->assertStringContainsString('<td class="fw-embed__num">100</td>', $html);
+        $this->assertStringNotContainsString('<td class="fw-embed__num">88</td>', $html);
+    }
+
     public function test_number_formatting_matches_the_shared_cases(): void
     {
         $cases = json_decode(file_get_contents(self::SPEC . '/format-cases.json'), true);

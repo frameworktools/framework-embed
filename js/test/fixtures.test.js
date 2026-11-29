@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { render } from '../src/render.js';
+import { cutCounts, render } from '../src/render.js';
 import { formatNumber, formatPValue, formatPercent } from '../src/format.js';
 
 const spec = join(dirname(fileURLToPath(import.meta.url)), '../../spec');
@@ -43,6 +43,29 @@ describe('trimmed rows', () => {
         const trimmed = { ...full, data: { ...full.data, tables: [{ ...full.data.tables[0], rows: full.data.tables[0].rows.slice(0, 25) }] } };
         expect(render(trimmed)).toBe(render(full));
         expect(render(trimmed)).toContain('Showing <span class="fw-embed__num">25</span> of <span class="fw-embed__num">60</span> rows.');
+    });
+});
+
+describe('table slices', () => {
+    it('cuts a long slice to both ends, as Framework Cloud does', () => {
+        expect(cutCounts(30, 10, 25)).toEqual([15, 10]);
+        expect(cutCounts(5, 40, 25)).toEqual([5, 20]);
+        expect(cutCounts(20, 20, 25)).toEqual([13, 12]);
+        expect(cutCounts(30, 0, 25)).toEqual([25, 0]);
+        expect(cutCounts(0, 30, 25)).toEqual([0, 25]);
+        expect(cutCounts(3, 3, 25)).toEqual([3, 3]);
+    });
+
+    it('renders an uncut slice exactly as the one Framework Cloud trims', () => {
+        const full = load('table-slice-long');
+        const table = full.data.tables[0];
+        const trimmed = { ...full, data: { ...full.data, tables: [{ ...table, rows: [...table.rows.slice(0, 13), ...table.rows.slice(-12)], slice: { first: 13, last: 12 } }] } };
+        expect(render(full)).toBe(render(trimmed));
+        const host = document.createElement('div');
+        host.innerHTML = render(full);
+        const ids = [...host.querySelectorAll('tbody tr')].map((row) => row.firstElementChild.textContent);
+        expect(ids).toEqual([...Array.from({ length: 13 }, (_, i) => String(i + 1)), '⋯', ...Array.from({ length: 12 }, (_, i) => String(i + 89))]);
+        expect(host.querySelector('.fw-embed__note').textContent).toBe('Showing the first 13 and last 12 of 100 rows. View full table');
     });
 });
 

@@ -201,11 +201,12 @@ Framework Cloud trims each table in an embed document to its first 25 rows. `row
 
 ### Table slices
 
-A publisher may send a slice of a data frame: its first rows, its last rows, both, or none (a column profile). The table's `slice` holds `{"first", "last"}`, which add up to the rows sent; `row_count` and the column summaries cover the whole data frame. Framework Cloud keeps both ends when it trims a slice to 25 rows. A `slice` whose counts don't match the rows is ignored.
+A publisher may send a slice of a data frame: its first rows, its last rows, both, or none (a column profile). The table's `slice` holds `{"first", "last"}`, which add up to the rows sent; `row_count` and the column summaries cover the whole data frame. A `slice` whose counts don't match the rows is ignored.
 
-- The note names the rows: `Showing the first {first} and last {last} of {row_count} rows.`, `Showing the last {last} of {row_count} rows.`, or `Showing the first {first} of {row_count} rows.`
+- A slice longer than 25 rows keeps both ends, as Framework Cloud cuts it: up to 13 (half of 25, rounded up) of the first rows, the rest from the end of the last rows, and more first rows when the last part is short. First 30 and last 10 keep the first 15 and last 10; first 20 and last 20 keep the first 13 and last 12. The renderers cut an uncut document the same way, so it renders exactly as the trimmed one.
+- The note names the rows kept: `Showing the first {first} and last {last} of {row_count} rows.`, `Showing the last {last} of {row_count} rows.`, or `Showing the first {first} of {row_count} rows.`
 - Between the first and last rows sits a gap row, `<tr class="fw-embed__gap">`, with one cell spanning the columns.
-- With no rows, the table keeps its header and the note reads `Rows were not published. The table has {row_count} rows.`
+- With no rows, the table keeps its header. The note claims summaries only for the columns that have them: `Rows were not published. Column summaries cover all {row_count} rows.`, `Rows were not published. Summaries of {n} of {column_count} columns cover all {row_count} rows.`, or, with none, `Rows were not published. The table has {row_count} rows.`
 
 ## Markup by kind
 

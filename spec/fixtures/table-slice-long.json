@@ -1,0 +1,303 @@
+{
+    "schema": "framework.embed/v1",
+    "key": "tableslicelong00",
+    "version": 1,
+    "latest_version": 1,
+    "kind": "table",
+    "title": "Penguins",
+    "description": null,
+    "alt": "Table with 100 rows and 3 columns: id, species, and mass. Showing the first 13 and last 12 of 100 rows.",
+    "url": "https://framework.pub/@ada/admissions/table-slice-long/versions/1",
+    "embed_url": "https://framework.pub/api/embed/v1/artifacts/tableslicelong00/versions/1",
+    "published_at": "2026-11-16T12:00:00Z",
+    "author": {
+        "name": "Ada Example",
+        "url": "https://framework.pub/@ada"
+    },
+    "provider": {
+        "name": "Framework",
+        "url": "https://framework.pub"
+    },
+    "attribution": {
+        "text": "Framework",
+        "url": "https://framework.pub/@ada/admissions/table-slice-long/versions/1"
+    },
+    "data": {
+        "schema": "framework.artifact/v1",
+        "kind": "table",
+        "source": {
+            "language": "r",
+            "class": [
+                "tbl_df",
+                "tbl",
+                "data.frame"
+            ]
+        },
+        "model": null,
+        "test": null,
+        "tables": [
+            {
+                "title": "Table",
+                "role": "data",
+                "columns": [
+                    {
+                        "name": "id",
+                        "type": "number",
+                        "summary": {
+                            "count": 100,
+                            "missing": 0,
+                            "min": 1,
+                            "max": 344
+                        }
+                    },
+                    {
+                        "name": "species",
+                        "type": "string",
+                        "summary": {
+                            "count": 100,
+                            "missing": 0,
+                            "distinct": 3,
+                            "top": [
+                                {
+                                    "value": "Adelie",
+                                    "count": 152
+                                },
+                                {
+                                    "value": "Gentoo",
+                                    "count": 124
+                                },
+                                {
+                                    "value": "Chinstrap",
+                                    "count": 68
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "name": "mass",
+                        "type": "number",
+                        "summary": {
+                            "count": 100,
+                            "missing": 2,
+                            "mean": 4201.75
+                        }
+                    }
+                ],
+                "rows": [
+                    [
+                        1,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        2,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        3,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        4,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        5,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        6,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        7,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        8,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        9,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        10,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        11,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        12,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        13,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        14,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        15,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        16,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        17,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        18,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        19,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        20,
+                        "Adelie",
+                        3750.5
+                    ],
+                    [
+                        81,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        82,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        83,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        84,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        85,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        86,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        87,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        88,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        89,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        90,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        91,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        92,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        93,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        94,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        95,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        96,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        97,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        98,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        99,
+                        "Chinstrap",
+                        3775.0
+                    ],
+                    [
+                        100,
+                        "Chinstrap",
+                        3775.0
+                    ]
+                ],
+                "precision_note": null,
+                "row_count": 100,
+                "column_count": 3,
+                "slice": {
+                    "first": 20,
+                    "last": 20
+                },
+                "truncated": true
+            }
+        ],
+        "metrics": [],
+        "truncated": true
+    },
+    "spec": null,
+    "image": null
+}
