@@ -199,6 +199,14 @@ A consumer may fetch and cache the embed document dynamically.
 
 Framework Cloud trims each table in an embed document to its first 25 rows. `row_count` preserves the full row count, and the rendered note reads `Showing 25 of {row_count} rows.` Tables with fewer rows than `row_count` render all supplied rows. Decimal column detection inspects only the first 25 rows, so trimmed and untrimmed documents render identically.
 
+### Table slices
+
+A publisher may send a slice of a data frame: its first rows, its last rows, both, or none (a column profile). The table's `slice` holds `{"first", "last"}`, which add up to the rows sent; `row_count` and the column summaries cover the whole data frame. Framework Cloud keeps both ends when it trims a slice to 25 rows. A `slice` whose counts don't match the rows is ignored.
+
+- The note names the rows: `Showing the first {first} and last {last} of {row_count} rows.`, `Showing the last {last} of {row_count} rows.`, or `Showing the first {first} of {row_count} rows.`
+- Between the first and last rows sits a gap row, `<tr class="fw-embed__gap">`, with one cell spanning the columns.
+- With no rows, the table keeps its header and the note reads `Rows were not published. The table has {row_count} rows.`
+
 ## Markup by kind
 
 Every renderer output is one `<figure>` followed by a newline. Block-level elements are separated by single newlines. Attribute values and text are escaped with `&amp;`, `&lt;`, `&gt;`, `&quot;`, and `&#39;`. Nothing else is escaped.

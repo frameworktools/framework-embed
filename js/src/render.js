@@ -501,6 +501,16 @@ function cell(row, index) {
     return Array.isArray(row) && index >= 0 && index < row.length ? row[index] : null;
 }
 
+// A published slice of a data frame: counts of its first and last rows, which the rows sent hold in order.
+// Null when the table has none, or the counts don't match the rows.
+function tableSlice(table) {
+    if (!isObject(table.slice)) return null;
+    const first = table.slice.first ?? 0;
+    const last = table.slice.last ?? 0;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < 0 || first + last !== table.rows.length) return null;
+    return { first, last };
+}
+
 function shownRows(table, start, end) {
     return table.rows.slice(start, end).filter((row) => Array.isArray(row));
 }
@@ -570,6 +580,20 @@ function tableNotes(table, rows, start, doc, rest) {
     const columnTotal = Number.isInteger(table.column_count) ? table.column_count : table.columns.length;
     const href = safeUrl(doc.url);
     const link = href === null ? '' : ` <a href="${escapeHtml(href)}">View full table</a>`;
+    const slice = tableSlice(table);
+    if (slice !== null && start === 0 && total > rows.length) {
+        // A slice names its rows: the first and last, the last alone, or none
+        const of = ` of ${numberSpan(total)} rows`;
+        const shown = rows.length === 0 ? null
+            : slice.first > 0 && slice.last > 0 ? `the first ${numberSpan(slice.first)} and last ${numberSpan(slice.last)}${of}`
+                : slice.last > 0 ? `the last ${numberSpan(slice.last)}${of}` : `the first ${numberSpan(rows.length)}${of}`;
+        const columns = rest === null && columnTotal > table.columns.length ? ` and ${numberSpan(table.columns.length)} of ${numberSpan(columnTotal)} columns` : '';
+        notes.push(shown === null
+            ? `<p class="fw-embed__note">Rows were not published. The table has ${numberSpan(total)} rows.${link}</p>`
+            : `<p class="fw-embed__note">Showing ${shown}${columns}.${link}</p>`);
+        if (rest === null && text(table.precision_note) !== null) notes.push(`<p class="fw-embed__note">${escapeHtml(table.precision_note)}</p>`);
+        return notes;
+    }
     if (start > 0) {
         const last = start + rows.length;
         notes.push(`<p class="fw-embed__note">Showing rows ${numberSpan(start + 1)} to ${numberSpan(last)} of ${numberSpan(total)}.${total > last ? link : ''}</p>`);
@@ -595,9 +619,13 @@ function renderTable(table, showCaption, modelLabels, doc, places, start, end, r
         ? th(columnLabel(column, true), column.type === 'number')
         : `<th scope="col"${column.type === 'number' ? ' class="fw-embed__num"' : ''}>${columnHeader(column)}</th>`).join('') + '</tr></thead>');
     lines.push('<tbody>');
-    for (const row of rows) {
+    // A gap row between a slice's first and last rows
+    const slice = tableSlice(table);
+    const gap = slice !== null && slice.first > 0 && slice.last > 0 ? slice.first : -1;
+    rows.forEach((row, position) => {
+        if (start + position === gap) lines.push(`<tr class="fw-embed__gap"><td colspan="${columns.length}" aria-label="Rows not published">⋯</td></tr>`);
         lines.push('<tr>' + columns.map((column, index) => td(formatCell(cell(row, index), column, decimal[index], places), column.type === 'number')).join('') + '</tr>');
-    }
+    });
     lines.push('</tbody>', '</table>', '</div>');
     return [...lines, ...tableNotes(table, rows, start, doc, rest)].join('\n');
 }
