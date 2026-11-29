@@ -21,7 +21,7 @@ final class ThemedImageTest extends TestCase
         $html = Renderer::render($doc);
 
         $this->assertStringContainsString('<div class="fw-embed__media fw-embed__media--themed"><picture data-fw-embed-themed>', $html);
-        $this->assertStringContainsString('<source srcset="' . $doc['image']['dark_url'] . '" media="(prefers-color-scheme: dark)">', $html);
+        $this->assertStringContainsString('<source srcset="' . $doc['image']['dark_url'] . '" media="not all">', $html);
         $this->assertStringContainsString('src="' . $doc['image']['light_url'] . '"', $html);
     }
 
@@ -46,6 +46,6 @@ final class ThemedImageTest extends TestCase
         $chart = json_decode(file_get_contents(FixturesTest::SPEC . '/fixtures/r-ggplot-vega.json'), true);
         $chart['image'] += ['light_url' => 'https://framework.pub/l.svg', 'dark_url' => 'https://framework.pub/d.svg'];
 
-        $this->assertStringContainsString('<source srcset="https://framework.pub/d.svg" media="(prefers-color-scheme: dark)"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"', Renderer::render($chart));
+        $this->assertStringContainsString('<source srcset="https://framework.pub/d.svg" media="not all"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"', Renderer::render($chart));
     }
 }
