@@ -367,6 +367,12 @@
   padding: 0.25em;
   line-height: 0;
 }
+.fw-embed__media--themed {
+  background: transparent;
+}
+.fw-embed__media--themed > picture {
+  display: block;
+}
 .fw-embed__img {
   display: block;
   width: auto;
