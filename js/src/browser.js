@@ -301,6 +301,15 @@ function styleOf(element) {
     return typeof getComputedStyle === 'function' ? getComputedStyle(element) : null;
 }
 
+// The nearest background behind an element that is at least half opaque, as [r, g, b, alpha], or null.
+export function pageBackground(element) {
+    for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+        const color = parseColor(styleOf(node)?.backgroundColor);
+        if (color && color[3] >= 0.5) return color;
+    }
+    return null;
+}
+
 // Whether the page around an element is dark. Order: explicit markers on the nearest ancestor
 // ([data-theme], .dark, .light), the nearest opaque background, the computed color-scheme,
 // and last the operating system preference.
@@ -311,10 +320,8 @@ export function prefersDark(element) {
         if (node.classList.contains('dark')) return true;
         if (node.classList.contains('light')) return false;
     }
-    for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
-        const color = parseColor(styleOf(node)?.backgroundColor);
-        if (color && color[3] >= 0.5) return luminance(color) < 0.2;
-    }
+    const background = pageBackground(element);
+    if (background) return luminance(background) < 0.2;
     const scheme = (styleOf(element)?.colorScheme ?? '').trim().split(/\s+/);
     if (scheme.length === 1 && (scheme[0] === 'dark' || scheme[0] === 'light')) return scheme[0] === 'dark';
     return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -428,8 +435,11 @@ export function chartTheme(container) {
     const mutedColor = rgba(muted);
     const borderColor = rgba(border);
     const dark = prefersDark(container);
+    const background = pageBackground(container);
     return {
         dark,
+        // The page's background as an opaque color, for literal greys on a dark page; null when none is found.
+        background: background ? `rgb(${background[0]}, ${background[1]}, ${background[2]})` : null,
         config: {
             background: 'transparent',
             font,
@@ -444,9 +454,10 @@ export function chartTheme(container) {
     };
 }
 
-// The specification as drawn: on a dark page, literal greys in marks follow the page's text color (chart-colors.js).
+// The specification as drawn: on a dark page, literal greys in marks are mixed from the page's background toward its
+// text color (chart-colors.js).
 export function themedSpec(spec, theme) {
-    return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color) : spec);
+    return responsiveSpec(theme.dark ? darkLiteralColors(spec, theme.config.title.color, { background: theme.background ?? null }) : spec);
 }
 
 // vega-embed options. Site options come first; the safety options always win.
