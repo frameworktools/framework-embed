@@ -867,6 +867,26 @@ final class Renderer
         return is_array($row) && $index >= 0 && $index < count($row) ? $row[$index] : null;
     }
 
+    /**
+     * A published slice of a data frame: counts of its first and last rows, which the rows sent hold in order.
+     * Null when the table has none, or the counts don't match the rows.
+     *
+     * @return array{first: int, last: int}|null
+     */
+    private static function tableSlice(array $table): ?array
+    {
+        if (! self::isObject($table['slice'] ?? null)) {
+            return null;
+        }
+        $first = $table['slice']['first'] ?? 0;
+        $last = $table['slice']['last'] ?? 0;
+        if (! is_int($first) || ! is_int($last) || $first < 0 || $last < 0 || $first + $last !== count($table['rows'])) {
+            return null;
+        }
+
+        return ['first' => $first, 'last' => $last];
+    }
+
     private static function shownRows(array $table, int $start, int $end): array
     {
         return array_values(array_filter(array_slice($table['rows'], $start, max(0, $end - $start)), fn ($row) => is_array($row) && array_is_list($row)));
@@ -987,6 +1007,27 @@ final class Renderer
         $columnTotal = Format::isInteger($table['column_count'] ?? null) ? $table['column_count'] : count($table['columns']);
         $href = self::safeUrl($doc['url'] ?? null);
         $link = $href === null ? '' : ' <a href="' . self::e($href) . '">View full table</a>';
+        $slice = self::tableSlice($table);
+        if ($slice !== null && $start === 0 && $total > count($rows)) {
+            // A slice names its rows: the first and last, the last alone, or none
+            $of = ' of ' . self::numberSpan($total) . ' rows';
+            $shown = match (true) {
+                $rows === [] => null,
+                $slice['first'] > 0 && $slice['last'] > 0 => 'the first ' . self::numberSpan($slice['first']) . ' and last ' . self::numberSpan($slice['last']) . $of,
+                $slice['last'] > 0 => 'the last ' . self::numberSpan($slice['last']) . $of,
+                default => 'the first ' . self::numberSpan(count($rows)) . $of,
+            };
+            $columns = $rest === null && $columnTotal > count($table['columns'])
+                ? ' and ' . self::numberSpan(count($table['columns'])) . ' of ' . self::numberSpan($columnTotal) . ' columns' : '';
+            $notes[] = $shown === null
+                ? '<p class="fw-embed__note">Rows were not published. The table has ' . self::numberSpan($total) . ' rows.' . $link . '</p>'
+                : '<p class="fw-embed__note">Showing ' . $shown . $columns . '.' . $link . '</p>';
+            if ($rest === null && self::text($table['precision_note'] ?? null) !== null) {
+                $notes[] = '<p class="fw-embed__note">' . self::e($table['precision_note']) . '</p>';
+            }
+
+            return $notes;
+        }
         if ($start > 0) {
             $last = $start + count($rows);
             $notes[] = '<p class="fw-embed__note">Showing rows ' . self::numberSpan($start + 1) . ' to ' . self::numberSpan($last)
@@ -1032,7 +1073,13 @@ final class Renderer
         }
         $lines[] = '<thead><tr>' . $head . '</tr></thead>';
         $lines[] = '<tbody>';
-        foreach ($rows as $row) {
+        // A gap row between a slice's first and last rows
+        $slice = self::tableSlice($table);
+        $gap = $slice !== null && $slice['first'] > 0 && $slice['last'] > 0 ? $slice['first'] : -1;
+        foreach ($rows as $position => $row) {
+            if ($start + $position === $gap) {
+                $lines[] = '<tr class="fw-embed__gap"><td colspan="' . count($columns) . '" aria-label="Rows not published">⋯</td></tr>';
+            }
             $cells = '';
             foreach ($columns as $index => $column) {
                 $cells .= self::td(self::formatCell(self::cell($row, $index), $column, $decimal[$index], $places), self::isNumeric($column));

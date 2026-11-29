@@ -390,6 +390,11 @@
         "precision_note": { "type": ["string", "null"] },
         "row_count": { "type": "integer", "minimum": 0, "description": "Rows in the original table, which may exceed the rows sent." },
         "column_count": { "type": "integer", "minimum": 0, "description": "Columns in the original table, which may exceed the columns sent." },
+        "slice": {
+          "type": ["object", "null"],
+          "description": "A published slice of a data frame: counts of its first and last rows, which the rows sent hold in order. Both 0 is a column profile with no rows.",
+          "properties": { "first": { "type": "integer", "minimum": 0 }, "last": { "type": "integer", "minimum": 0 } }
+        },
         "truncated": { "type": "boolean" }
       }
     },

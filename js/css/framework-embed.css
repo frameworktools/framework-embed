@@ -95,6 +95,8 @@
 .fw-embed__details > .fw-embed__meta + .fw-embed__formula { margin-top: 0.25em; }
 .fw-embed__method { font-weight: 600; }
 .fw-embed__note { margin-top: -0.5em; }
+/* The gap between a slice's first and last rows */
+.fw-embed__gap > td { text-align: center; color: var(--fw-embed-muted); padding-top: 0; padding-bottom: 0; }
 /* Sampling warnings beside a posterior: unconverged chains, divergent transitions */
 .fw-embed__warning { color: var(--fw-embed-warning); }
 .fw-embed__warning::before { content: "⚠ "; }
