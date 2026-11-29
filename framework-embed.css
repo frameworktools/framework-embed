@@ -132,6 +132,12 @@
 .fw-embed__note {
   margin-top: -0.5em;
 }
+.fw-embed__gap > td {
+  text-align: center;
+  color: var(--fw-embed-muted);
+  padding-top: 0;
+  padding-bottom: 0;
+}
 .fw-embed__warning {
   color: var(--fw-embed-warning);
 }
