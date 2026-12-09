@@ -153,6 +153,12 @@ final class Framework_Embed_Stored {
 		$embed_url = isset( $doc['embed_url'] ) && is_string( $doc['embed_url'] ) ? $doc['embed_url'] : '';
 		$pinned    = $plugin->matcher()->match( $embed_url );
 		$embed_url = null !== $pinned && 'embed' === $pinned->type ? $embed_url : '';
+		// As in render_json(): a document the renderer cannot handle gets no preview, not a fatal error.
+		try {
+			$html = Renderer::render( $doc );
+		} catch ( \Throwable $e ) {
+			$html = '';
+		}
 
 		return array(
 			'document'      => $answer['body'],
@@ -162,7 +168,7 @@ final class Framework_Embed_Stored {
 			'version'       => isset( $doc['version'] ) && is_int( $doc['version'] ) ? $doc['version'] : null,
 			'latestVersion' => isset( $doc['latest_version'] ) && is_int( $doc['latest_version'] ) ? $doc['latest_version'] : null,
 			'fetchedAt'     => gmdate( 'c' ),
-			'html'          => Renderer::render( $doc ),
+			'html'          => $html,
 		);
 	}
 

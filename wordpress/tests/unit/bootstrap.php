@@ -28,12 +28,14 @@ final class WP
     public static mixed $remote = null;
     public static bool $canEdit = false;
     public static array $scheduled = [];
+    public static string $currentFilter = '';
 
     public static function reset(): void
     {
         self::$options = self::$transients = self::$filters = self::$enqueued = self::$errors = self::$requests = self::$scheduled = [];
         self::$remote = null;
         self::$canEdit = false;
+        self::$currentFilter = '';
     }
 }
 
@@ -56,7 +58,7 @@ function remove_filter($name, $callback, $priority = 10) { WP::$filters[$name] =
 function add_action($name, $callback, $priority = 10, $args = 1) { return add_filter($name, $callback, $priority, $args); }
 function apply_filters($name, $value, ...$args) { foreach (WP::$filters[$name] ?? [] as $callback) { $value = $callback($value, ...$args); } return $value; }
 function has_filter($name, $callback = false) { return false; }
-function current_filter() { return ''; }
+function current_filter() { return WP::$currentFilter; }
 function current_user_can($cap) { return WP::$canEdit; }
 function wp_enqueue_style($handle) { WP::$enqueued[] = "style:{$handle}"; }
 function wp_enqueue_script($handle) { WP::$enqueued[] = "script:{$handle}"; }
@@ -73,6 +75,33 @@ function __($text, $domain = 'default') { return $text; }
 function shortcode_atts($pairs, $atts, $shortcode = '') { return array_merge($pairs, array_intersect_key((array) $atts, $pairs)); }
 function add_settings_error($setting, $code, $message) { WP::$errors[] = $message; }
 function get_block_wrapper_attributes() { return 'class="wp-block-framework-artifact"'; }
+/**
+ * wptexturize's handling of no_texturize_tags (wp-includes/formatting.php), with only its
+ * dash replacements: text inside a listed element is skipped, and tags are never changed.
+ */
+function wptexturize($text)
+{
+    $skip = apply_filters('no_texturize_tags', ['pre', 'code', 'kbd', 'style', 'script', 'tt']);
+    $stack = [];
+    $parts = preg_split('/(<[^>]*>)/', $text, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+    foreach ($parts as &$part) {
+        if ($part[0] === '<') {
+            $closing = ($part[1] ?? '') === '/';
+            $tag = strtolower((string) preg_replace('#^</?([^\s>/]+).*$#s', '$1', $part));
+            if (in_array($tag, $skip, true)) {
+                if (! $closing) {
+                    $stack[] = $tag;
+                } elseif (end($stack) === $tag) {
+                    array_pop($stack);
+                }
+            }
+        } elseif ($stack === []) {
+            $part = str_replace([' -- ', '--'], [' &#8212; ', '&#8211;'], $part);
+        }
+    }
+
+    return implode('', $parts);
+}
 function wp_schedule_single_event($time, $hook, $args = []) { WP::$scheduled[] = [$hook, $args]; return true; }
 
 require dirname(__DIR__, 3) . '/testing/FixtureServer.php';

@@ -108,6 +108,15 @@ final class PluginTest extends TestCase
         $this->assertSame(['style:framework-embed', 'script:framework-embed'], WP::$enqueued);
     }
 
+    public function test_a_themed_figure_enqueues_the_script(): void
+    {
+        $url = 'https://framework.pub/d/r-ggplot-themed';
+
+        $this->assertSame('fresh', Framework_Embed_Live::refresh($url));
+        $this->assertStringContainsString('data-fw-embed-themed', Framework_Embed_Live::render($url));
+        $this->assertSame(['style:framework-embed', 'script:framework-embed'], WP::$enqueued);
+    }
+
     public function test_expired_copy_renders_and_schedules_a_refresh(): void
     {
         $url = 'https://framework.pub/d/minimal-test';
@@ -159,15 +168,56 @@ final class PluginTest extends TestCase
 
         $html = $this->plugin->render_block(['url' => 'https://framework.pub/d/r-ggplot', 'document' => $body]);
 
-        $this->assertSame('<div class="wp-block-framework-artifact">' . $this->figure('r-ggplot') . '</div>', $html);
+        $this->assertSame('<div class="wp-block-framework-artifact"><framework-embed-raw>' . $this->figure('r-ggplot') . '</framework-embed-raw></div>', $html);
         $this->assertStringContainsString('src="https://framework.pub/api/embed/v1/artifacts/rggplot000000000/versions/1/image"', $html);
         $this->assertSame([], $this->requested);
         $this->assertSame([], WP::$scheduled);
     }
 
+    public function test_block_output_skips_later_content_filters(): void
+    {
+        $doc = json_decode((string) file_get_contents(self::FIXTURES . '/python-altair.json'), true);
+        $doc['title'] = 'Clips [gallery] -- by year';
+        $doc['spec']['data']['values'][0]['a'] = '[gallery] -- "x"';
+        $figure = '<div class="wp-block-framework-artifact"><framework-embed-raw>' . \Framework\Embed\Renderer::render($doc) . '</framework-embed-raw></div>';
+        // do_blocks unhooks wpautop for block content, so has_filter() reports false here.
+        WP::$currentFilter = 'the_content';
+
+        $html = $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => json_encode($doc)]);
+        // Stand-ins for wptexturize and do_shortcode, which run after do_blocks.
+        $filtered = str_replace(['--', '[gallery]'], ['&#8212;', '<div class="gallery"></div>'], "<p>Before.</p>\n{$html}\n<p>After.</p>");
+
+        $this->assertStringNotContainsString('[gallery]', $html);
+        $this->assertSame("<p>Before.</p>\n\n{$figure}\n\n<p>After.</p>", $this->plugin->restore_placeholders($filtered));
+        $this->assertStringContainsString('[gallery] -- \"x\"', $figure);
+    }
+
+    public function test_block_output_outside_content_filters_is_not_held_back(): void
+    {
+        $body = (string) file_get_contents(self::FIXTURES . '/r-ggplot.json');
+
+        $this->assertSame('<div class="wp-block-framework-artifact"><framework-embed-raw>' . $this->figure('r-ggplot') . '</framework-embed-raw></div>', $this->plugin->render_block(['url' => 'https://framework.pub/d/r-ggplot', 'document' => $body]));
+    }
+
+    public function test_block_theme_template_texturizing_skips_the_figure(): void
+    {
+        $this->plugin->register();
+        $doc = json_decode((string) file_get_contents(self::FIXTURES . '/python-altair.json'), true);
+        $doc['title'] = 'Clips -- by year';
+        $figure = \Framework\Embed\Renderer::render($doc);
+
+        // A block theme renders its blocks, then runs wptexturize over the whole template.
+        $html = $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => json_encode($doc)]);
+        $template = wptexturize("<main><p>Before -- after.</p>\n{$html}\n</main>");
+
+        $this->assertStringContainsString('<p>Before &#8212; after.</p>', $template);
+        $this->assertStringContainsString($figure, $template);
+        $this->assertStringContainsString('<span class="fw-embed__title">Clips -- by year</span>', $template);
+    }
+
     public function test_removed_and_legacy_blocks(): void
     {
-        $this->assertSame('<div class="wp-block-framework-artifact"><p><a href="https://framework.pub/d/x">https://framework.pub/d/x</a></p></div>', $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => '', 'removed' => true]));
+        $this->assertSame('<div class="wp-block-framework-artifact"><framework-embed-raw><p><a href="https://framework.pub/d/x">https://framework.pub/d/x</a></p></framework-embed-raw></div>', $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => '', 'removed' => true]));
         $this->assertSame('', $this->plugin->render_block(['url' => '  ']));
         $this->plugin->render_block(['url' => 'https://framework.pub/d/minimal-test']);
         $this->assertSame([['framework_embed_refresh', ['https://framework.pub/d/minimal-test']]], WP::$scheduled, 'A block without a copy uses the live tier.');

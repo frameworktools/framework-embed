@@ -124,10 +124,13 @@ final class Framework_Embed_Settings {
 			add_settings_error(
 				Framework_Embed_Plugin::HOSTS_OPTION,
 				'framework_embed_invalid_hosts',
-				sprintf(
-					/* translators: %s: comma-separated list of rejected entries. */
-					__( 'Not saved: %s. Enter a host name such as framework.example.org or an origin such as http://localhost:8000. IP addresses and paths are not allowed.', 'framework-embed' ),
-					implode( ', ', $bad )
+				// settings_errors() prints the message as HTML.
+				esc_html(
+					sprintf(
+						/* translators: %s: comma-separated list of rejected entries. */
+						__( 'Not saved: %s. Enter a host name such as framework.example.org or an origin such as http://localhost:8000. IP addresses and paths are not allowed.', 'framework-embed' ),
+						implode( ', ', $bad )
+					)
 				)
 			);
 		}

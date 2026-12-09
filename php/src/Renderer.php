@@ -1192,9 +1192,10 @@ final class Renderer
      * The coefficient table. A model with an exponentiated scale (odds, hazard, rate ratios) gets the
      * same table twice, on the model scale and the ratio scale, and a switch between them, as Stata's
      * `or` option does: the estimate and interval are exponentiated, the std. error is the delta-method
-     * one, exp(b) * se, and the statistic and p-value are unchanged. The switch is radio buttons in a
-     * form of their own, so it works without JavaScript and each embed's buttons are separate. Where a
-     * host strips the form controls, only the ratio view shows.
+     * one, exp(b) * se, and the statistic and p-value are unchanged. The switch is radio buttons, so it
+     * works without JavaScript. There is no <form>, which would break inside a host's form; the group is
+     * named for the artifact and version, and the bundle renames a repeated copy's group. Where a host
+     * strips the form controls, only the ratio view shows.
      */
     private static function coefficients(array $table, array $model, int|float|null $level, array $doc): string
     {
@@ -1207,16 +1208,17 @@ final class Renderer
             return self::coefficientTable($table, $doc, 'coefficients', self::coefficientColumns($table, $level, self::$bayesian ? 'Posterior mean' : 'Estimate', false));
         }
         $logScale = self::LOG_SCALES[$ratio] ?? 'Coefficient';
+        $name = 'fw-embed-scale' . substr(self::$tips['prefix'], strlen('fw-embed-tip'), -1);
 
         return implode("\n", [
-            '<form class="fw-embed__scales">',
+            '<div class="fw-embed__scales">',
             '<div class="fw-embed__switch" role="radiogroup" aria-label="Scale">',
-            '<label><input type="radio" name="fw-embed-scale" value="ratio" checked=""> ' . self::e($ratio) . '</label>',
-            '<label><input type="radio" name="fw-embed-scale" value="model"> ' . self::e($logScale) . '</label>',
+            '<label><input type="radio" name="' . $name . '" value="ratio" checked=""> ' . self::e($ratio) . '</label>',
+            '<label><input type="radio" name="' . $name . '" value="model"> ' . self::e($logScale) . '</label>',
             '</div>',
             '<div class="fw-embed__scale fw-embed__scale--ratio">', self::coefficientTable($table, $doc, 'coefficients', self::coefficientColumns($table, $level, $ratio, true)), '</div>',
             '<div class="fw-embed__scale fw-embed__scale--model">', self::coefficientTable($table, $doc, 'coefficients', self::coefficientColumns($table, $level, $logScale, false)), '</div>',
-            '</form>',
+            '</div>',
         ]);
     }
 
@@ -1704,10 +1706,8 @@ final class Renderer
     }
 
     /** Names the analysis section by what it holds: adjustment sets, testable implications, or both. */
-    private static function dagAnalysisLabel(array $blocks): string
+    private static function dagAnalysisLabel(bool $sets, bool $implications): string
     {
-        $sets = array_filter($blocks, fn (string $block) => str_contains($block, 'adjustment sets')) !== [];
-        $implications = in_array('<p class="fw-embed__note">Testable implications:</p>', $blocks, true);
         if ($sets && $implications) {
             return 'Adjustment sets and testable implications';
         }
@@ -1715,18 +1715,25 @@ final class Renderer
         return $implications ? 'Testable implications' : 'Causal adjustment sets';
     }
 
+    /**
+     * The analysis section's blocks and its label.
+     *
+     * @return array{blocks: list<string>, label: string}
+     */
     private static function dagAnalysis(mixed $analysis, array $labels): array
     {
         if (! self::isObject($analysis)) {
-            return [];
+            return ['blocks' => [], 'label' => self::dagAnalysisLabel(false, false)];
         }
         $blocks = [];
+        $hasSets = false;
         $exposures = self::dagNameList($analysis['exposures'] ?? null) ?? [];
         $outcomes = self::dagNameList($analysis['outcomes'] ?? null) ?? [];
         $sets = $analysis['adjustment_sets'] ?? null;
         if ($exposures !== [] && $outcomes !== [] && is_array($sets) && array_is_list($sets)) {
             $sets = array_values(array_filter(array_map(self::dagNameList(...), $sets), fn (?array $set) => $set !== null));
             $effect = ($analysis['effect'] ?? null) === 'direct' ? 'direct' : 'total';
+            $hasSets = true;
             $blocks[] = '<p class="fw-embed__note">Minimal sufficient adjustment sets for the ' . $effect . ' effect of ' . self::dagNames($exposures, $labels) . ' on ' . self::dagNames($outcomes, $labels) . ':</p>';
             if ($sets === []) {
                 $blocks[] = '<p class="fw-embed__dag-result">No set of observed variables identifies the effect.</p>';
@@ -1744,7 +1751,7 @@ final class Renderer
                     . ($entry['given'] !== [] ? ' | ' . self::dagNames($entry['given'], $labels) : '') . '</li>', $implications), '</ul>'];
         }
 
-        return $blocks;
+        return ['blocks' => $blocks, 'label' => self::dagAnalysisLabel($hasSets, $implications !== [])];
     }
 
     private static function dagCode(string $label, mixed $block): ?string
@@ -1793,7 +1800,7 @@ final class Renderer
         $description = self::text($doc['description'] ?? null) === null ? [] : ['<p class="fw-embed__note">' . self::e($doc['description']) . '</p>'];
         $analysis = self::dagAnalysis($data['analysis'] ?? null, $labels);
         $parts = [...$parts, ...self::details('Description', $description),
-            ...self::details(self::dagAnalysisLabel($analysis), $analysis),
+            ...self::details($analysis['label'], $analysis['blocks']),
             ...self::details('DAGitty specification', $dagitty === null ? [] : [$dagitty]),
             ...self::details($language . ' code', $code === null ? [] : [$code])];
 

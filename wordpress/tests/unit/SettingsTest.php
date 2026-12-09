@@ -50,6 +50,15 @@ final class SettingsTest extends TestCase
         $this->assertStringContainsString('10.0.0.1', WP::$errors[0]);
     }
 
+    public function test_rejected_hosts_are_escaped_in_the_notice(): void
+    {
+        Framework_Embed_Settings::sanitize_hosts('<img src=x onerror=alert(1)>');
+
+        $this->assertCount(1, WP::$errors);
+        $this->assertStringNotContainsString('<img', WP::$errors[0]);
+        $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', WP::$errors[0]);
+    }
+
     public function test_sanitize_accepts_an_already_saved_array(): void
     {
         $this->assertSame(['framework.example.org'], Framework_Embed_Settings::sanitize_hosts(['framework.example.org', ['nested']]));

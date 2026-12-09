@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { render } from '../src/render.js';
-import { enhanceTips, expandDetailsForPrint } from '../src/browser.js';
+import { enhanceScales, enhanceTips, expandDetailsForPrint } from '../src/browser.js';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../spec/fixtures');
 const load = (name) => JSON.parse(readFileSync(join(fixtures, name + '.json'), 'utf8'));
@@ -13,7 +13,7 @@ const headers = (table) => [...table.querySelectorAll('thead th')].map((th) => t
 describe('model view', () => {
     it('switches a logit model between odds ratios and log odds, odds ratios first', () => {
         const host = dom(load('r-glm-logit'));
-        const scales = host.querySelector('form.fw-embed__scales');
+        const scales = host.querySelector('.fw-embed__scales');
         expect(scales.closest('details')).toBeNull();
         const options = [...scales.querySelectorAll('.fw-embed__switch input[type="radio"]')];
         expect(options.map((input) => [input.value, input.parentElement.textContent.trim(), input.checked])).toEqual([['ratio', 'Odds ratio', true], ['model', 'Log odds', false]]);
@@ -51,11 +51,38 @@ describe('model view', () => {
 
     it('gives each embed its own switch, so two on one page toggle separately', () => {
         const page = document.createElement('div');
-        page.innerHTML = render(load('r-glm-logit')) + render(load('r-glm-logit'));
-        const [first, second] = page.querySelectorAll('form.fw-embed__scales');
+        document.body.append(page);
+        page.innerHTML = render(load('r-glm-logit')) + render(load('stata-stcox'));
+        const [first, second] = page.querySelectorAll('.fw-embed__scales');
+        expect(first.querySelector('input').name).toBe('fw-embed-scale-rglmlogit0000000-1');
+        expect(second.querySelector('input').name).not.toBe(first.querySelector('input').name);
         first.querySelector('input[value="model"]').checked = true;
         expect(second.querySelector('input[value="ratio"]').checked).toBe(true);
         expect(first.querySelector('input[value="ratio"]').checked).toBe(false);
+        page.remove();
+    });
+
+    it('renames a repeated embed\'s switch', () => {
+        const page = document.createElement('div');
+        document.body.append(page);
+        page.innerHTML = render(load('r-glm-logit')) + render(load('r-glm-logit'));
+        enhanceScales(page);
+        const [first, second] = page.querySelectorAll('.fw-embed__scales');
+        expect(second.querySelector('input').name).not.toBe(first.querySelector('input').name);
+        expect([...page.querySelectorAll('input[value="ratio"]')].map((input) => input.checked)).toEqual([true, true]);
+        first.querySelector('input[value="model"]').checked = true;
+        expect(second.querySelector('input[value="ratio"]').checked).toBe(true);
+        page.remove();
+    });
+
+    it('renders no <form>, so it works inside a host form', () => {
+        const html = render(load('r-glm-logit'));
+        expect(html).not.toContain('<form');
+        const page = document.createElement('div');
+        page.innerHTML = `<form id="host"><div>${html}</div><input name="after"></form>`;
+        const host = page.querySelector('#host');
+        expect(host.querySelector('input[name="after"]')).not.toBeNull();
+        expect(host.querySelector('.fw-embed__scales input').form).toBe(host);
     });
 
     it('labels a Cox model hazard ratio and log hazard', () => {
@@ -65,7 +92,7 @@ describe('model view', () => {
 
     it('shows a single table with no switch for a model without a ratio', () => {
         const host = dom(load('r-lm-penguins'));
-        expect(host.querySelector('form.fw-embed__scales')).toBeNull();
+        expect(host.querySelector('.fw-embed__scales')).toBeNull();
         expect(headers(host.querySelector('table'))[1]).toBe('Estimate');
     });
 
@@ -269,5 +296,15 @@ describe('bayesian models', () => {
         const host = dom(doc);
         expect(host.querySelector('.fw-embed__switch')).toBeNull();
         expect(headers(host.querySelector('.fw-embed__table--coefficients'))[1]).toBe('Posterior mean');
+    });
+});
+
+describe('DAG analysis label', () => {
+    it('names the section by its blocks, not by variable labels', () => {
+        const doc = load('dag-label-text');
+        const host = dom(doc);
+        expect([...host.querySelectorAll('summary')].map((summary) => summary.textContent)).toContain('Testable implications');
+        expect(host.textContent).toContain('adjustment sets');
+        host.remove();
     });
 });

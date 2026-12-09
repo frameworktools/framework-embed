@@ -695,24 +695,26 @@ const LOG_SCALES = { 'Odds ratio': 'Log odds', 'Hazard ratio': 'Log hazard', 'Ra
 // The coefficient table. A model with an exponentiated scale (odds, hazard, rate ratios) gets the
 // same table twice, on the model scale and the ratio scale, and a switch between them, as Stata's
 // `or` option does: the estimate and interval are exponentiated, the std. error is the delta-method
-// one, exp(b) * se, and the statistic and p-value are unchanged. The switch is radio buttons in a
-// form of their own, so it works without JavaScript and each embed's buttons are separate. Where a
-// host strips the form controls, only the ratio view shows.
+// one, exp(b) * se, and the statistic and p-value are unchanged. The switch is radio buttons, so it
+// works without JavaScript. There is no <form>, which would break inside a host's form; the group is
+// named for the artifact and version, and the bundle renames a repeated copy's group. Where a host
+// strips the form controls, only the ratio view shows.
 function renderCoefficients(table, model, level, doc) {
     let ratio = text(model.exponentiate);
     // A posterior's ratio scale comes from the exponentiated draws, which only the package has
     if (bayesian && columnIndex(table, 'ratio_estimate') < 0) ratio = null;
     if (ratio === null) return coefficientTable(table, doc, 'coefficients', coefficientColumns(table, level, bayesian ? 'Posterior mean' : 'Estimate', false));
     const logScale = Object.hasOwn(LOG_SCALES, ratio) ? LOG_SCALES[ratio] : 'Coefficient';
+    const name = `fw-embed-scale${tips.prefix.slice('fw-embed-tip'.length, -1)}`;
     return [
-        '<form class="fw-embed__scales">',
+        '<div class="fw-embed__scales">',
         `<div class="fw-embed__switch" role="radiogroup" aria-label="Scale">`,
-        `<label><input type="radio" name="fw-embed-scale" value="ratio" checked=""> ${escapeHtml(ratio)}</label>`,
-        `<label><input type="radio" name="fw-embed-scale" value="model"> ${escapeHtml(logScale)}</label>`,
+        `<label><input type="radio" name="${name}" value="ratio" checked=""> ${escapeHtml(ratio)}</label>`,
+        `<label><input type="radio" name="${name}" value="model"> ${escapeHtml(logScale)}</label>`,
         '</div>',
         '<div class="fw-embed__scale fw-embed__scale--ratio">', coefficientTable(table, doc, 'coefficients', coefficientColumns(table, level, ratio, true)), '</div>',
         '<div class="fw-embed__scale fw-embed__scale--model">', coefficientTable(table, doc, 'coefficients', coefficientColumns(table, level, logScale, false)), '</div>',
-        '</form>',
+        '</div>',
     ].join('\n');
 }
 
@@ -982,21 +984,22 @@ function dagNames(names, labels) {
 const dagNameList = (value) => (Array.isArray(value) && value.every((name) => typeof name === 'string') ? value : null);
 
 // Names the analysis section by what it holds: adjustment sets, testable implications, or both.
-function dagAnalysisLabel(blocks) {
-    const sets = blocks.some((block) => block.includes('adjustment sets'));
-    const implications = blocks.includes('<p class="fw-embed__note">Testable implications:</p>');
+function dagAnalysisLabel(sets, implications) {
     if (sets && implications) return 'Adjustment sets and testable implications';
     return implications ? 'Testable implications' : 'Causal adjustment sets';
 }
 
+// The analysis section's blocks and its label.
 function dagAnalysis(analysis, labels) {
-    if (!isObject(analysis)) return [];
+    if (!isObject(analysis)) return { blocks: [], label: dagAnalysisLabel(false, false) };
     const blocks = [];
+    let hasSets = false;
     const exposures = dagNameList(analysis.exposures) ?? [];
     const outcomes = dagNameList(analysis.outcomes) ?? [];
     if (exposures.length > 0 && outcomes.length > 0 && Array.isArray(analysis.adjustment_sets)) {
         const sets = analysis.adjustment_sets.map(dagNameList).filter((set) => set !== null);
         const effect = analysis.effect === 'direct' ? 'direct' : 'total';
+        hasSets = true;
         blocks.push(`<p class="fw-embed__note">Minimal sufficient adjustment sets for the ${effect} effect of ${dagNames(exposures, labels)} on ${dagNames(outcomes, labels)}:</p>`);
         if (sets.length === 0) blocks.push('<p class="fw-embed__dag-result">No set of observed variables identifies the effect.</p>');
         else if (sets.length === 1 && sets[0].length === 0) blocks.push('<p class="fw-embed__dag-result">No adjustment is needed.</p>');
@@ -1009,7 +1012,7 @@ function dagAnalysis(analysis, labels) {
             ...implications.map((entry) => `<li>${dagNames([entry.x], labels)} ⫫ ${dagNames([entry.y], labels)}`
                 + `${entry.given.length > 0 ? ` | ${dagNames(entry.given, labels)}` : ''}</li>`), '</ul>');
     }
-    return blocks;
+    return { blocks, label: dagAnalysisLabel(hasSets, implications.length > 0) };
 }
 
 function dagCode(label, block) {
@@ -1041,7 +1044,7 @@ function renderDag(doc) {
     const description = text(doc.description) === null ? [] : [`<p class="fw-embed__note">${escapeHtml(doc.description)}</p>`];
     const analysis = dagAnalysis(data.analysis, labels);
     parts.push(...details('Description', description),
-        ...details(dagAnalysisLabel(analysis), analysis),
+        ...details(analysis.label, analysis.blocks),
         ...details('DAGitty specification', dagitty === null ? [] : [dagitty]),
         ...details(`${language} code`, code === null ? [] : [code]));
     return parts.join('\n');

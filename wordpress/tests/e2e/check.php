@@ -6,6 +6,8 @@
 
 declare(strict_types=1);
 
+require dirname(__DIR__, 3) . '/php/vendor/autoload.php';
+
 $base = rtrim($argv[1] ?? 'http://127.0.0.1:9455', '/');
 $fixtures = $argv[2] ?? dirname(__DIR__, 3) . '/spec/fixtures';
 $jar = tempnam(sys_get_temp_dir(), 'fw-wp-cookies');
@@ -183,7 +185,17 @@ foreach (['model' => 'https://framework.pub/d/minimal-model', 'image' => 'https:
     $stored[$slug] = $result;
     check("stored {$slug}: post created through REST", $status === 201, json_encode($created));
 }
+// Artifact text with a shortcode and a double hyphen, in the title and in the chart data.
+$filtered = json_decode((string) file_get_contents("{$fixtures}/python-altair.json"), true);
+$filtered['title'] = 'Clips [gallery] -- by year';
+$filtered['spec']['data']['values'][0]['a'] = '[gallery] -- "x"';
+rest('/wp/v2/posts', ['title' => 'stored-filters', 'slug' => 'stored-filters', 'status' => 'publish', 'content' => block(['url' => 'https://framework.pub/d/python-altair', 'document' => json_encode($filtered)])], $status);
+check('stored filters: post created through REST', $status === 201);
 $views = requests();
+$filteredPost = post('stored-filters');
+preg_match('#<script type="application/json">.*?</script>#s', Framework\Embed\Renderer::render($filtered), $chartJson);
+// Playground's default theme is a block theme, which texturizes the whole template after its blocks.
+check('stored: shortcodes and dashes in artifact text and chart data stay text', str_contains($filteredPost, $chartJson[0]) && str_contains($filteredPost, '<span class="fw-embed__title">Clips [gallery] -- by year</span>'), substr($filteredPost, (int) strpos($filteredPost, '<figure'), 600));
 check('stored model: renders the fixture HTML exactly', str_contains(post('stored-model'), fixture('minimal-model')));
 $image = post('stored-image');
 check('stored image: renders exactly, <img> points at the stored image URL', str_contains($image, fixture('r-ggplot')) && str_contains($image, 'src="https://framework.pub/api/embed/v1/artifacts/rggplot000000000/versions/1/image"'));

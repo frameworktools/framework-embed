@@ -181,6 +181,12 @@ final class EmbedTest extends TestCase
         $this->antlers('{{ framework:artifact url="https://framework.pub/d/tree-long" }}');
         $this->afterResponse();
         $this->assertStringContainsString('framework-embed.iife.js', $this->antlers('{{ framework:artifact url="https://framework.pub/d/tree-long" }}{{ framework:scripts only_if_charts="true" }}'));
+
+        // And a figure with light and dark copies, whose dark copy the script turns on
+        $this->app->forgetScopedInstances();
+        $this->antlers('{{ framework:artifact url="https://framework.pub/d/r-ggplot-themed" }}');
+        $this->afterResponse();
+        $this->assertStringContainsString('framework-embed.iife.js', $this->antlers('{{ framework:artifact url="https://framework.pub/d/r-ggplot-themed" }}{{ framework:scripts only_if_charts="true" }}'));
     }
 
     public function test_assets_are_publishable(): void

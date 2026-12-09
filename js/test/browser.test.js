@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chartTheme, configure, defineElement, enhanceCharts, enhanceImages, enhanceTrees, mount, prefersDark, responsiveSpec } from '../src/browser.js';
+import { chartOptions, chartTheme, configure, defineElement, enhanceCharts, enhanceImages, enhanceThemes, enhanceTrees, mount, prefersDark, responsiveSpec, textTooltip } from '../src/browser.js';
 import { render } from '../src/render.js';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../../spec/fixtures');
@@ -76,7 +76,7 @@ describe('<framework-artifact>', () => {
         document.body.append(el);
         await vi.waitFor(() => expect(el.getAttribute('data-fw-embed-state')).toBe('ready'));
         expect(fetch).not.toHaveBeenCalled();
-        expect(el.innerHTML).toBe(readFileSync(join(fixtures, 'r-glm-logit.html'), 'utf8'));
+        expect(el.innerHTML.replace(' data-fw-embed-theme="light"', '')).toBe(readFileSync(join(fixtures, 'r-glm-logit.html'), 'utf8'));
         document.body.append(el);
         expect(el.getAttribute('data-fw-embed-state')).toBe('ready');
     });
@@ -104,6 +104,116 @@ describe('<framework-artifact>', () => {
         await vi.waitFor(() => expect(el.getAttribute('data-fw-embed-state')).toBe('error'));
         expect(fetch).not.toHaveBeenCalled();
         expect(el.textContent).toBe('fallback');
+    });
+});
+
+describe('<framework-artifact> lifecycle', () => {
+    const stored = () => {
+        const script = document.createElement('script');
+        script.type = 'application/json';
+        script.textContent = JSON.stringify(load('r-glm-logit'));
+        return script;
+    };
+
+    it('waits for its stored document while the page is still loading', async () => {
+        const fetch = vi.fn(async () => ({ status: 200, ok: true, json: async () => load('r-glm-logit') }));
+        vi.stubGlobal('fetch', fetch);
+        defineElement();
+        const readyState = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+        // The parser connects the element before it parses the child script
+        const el = document.createElement('framework-artifact');
+        el.setAttribute('src', 'https://framework.pub/d/rglmlogit0000000');
+        document.body.append(el);
+        el.append(stored());
+        readyState.mockReturnValue('interactive');
+        document.dispatchEvent(new Event('DOMContentLoaded'));
+        await vi.waitFor(() => expect(el.getAttribute('data-fw-embed-state')).toBe('ready'));
+        expect(fetch).not.toHaveBeenCalled();
+        readyState.mockRestore();
+    });
+
+    it('loads a src set after insertion', async () => {
+        const fetch = vi.fn(async () => ({ status: 200, ok: true, json: async () => load('r-glm-logit') }));
+        vi.stubGlobal('fetch', fetch);
+        defineElement();
+        const el = document.createElement('framework-artifact');
+        document.body.append(el);
+        expect(el.hasAttribute('data-fw-embed-state')).toBe(false);
+        el.setAttribute('src', 'https://framework.pub/d/rglmlogit0000000');
+        await vi.waitFor(() => expect(el.getAttribute('data-fw-embed-state')).toBe('ready'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads once on upgrade', async () => {
+        const fetch = vi.fn(async () => ({ status: 200, ok: true, json: async () => load('r-glm-logit') }));
+        vi.stubGlobal('fetch', fetch);
+        document.body.innerHTML = '<fw-upgrade-test src="https://framework.pub/d/rglmlogit0000000"></fw-upgrade-test>';
+        defineElement('fw-upgrade-test');
+        const el = document.body.firstElementChild;
+        await vi.waitFor(() => expect(el.getAttribute('data-fw-embed-state')).toBe('ready'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('page theme', () => {
+    const osDark = () => vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('dark'), addEventListener() {} }));
+
+    it('stamps a light page light when the operating system is dark', () => {
+        osDark();
+        const page = document.createElement('div');
+        page.style.backgroundColor = 'rgb(255, 255, 255)';
+        page.innerHTML = render(load('r-glm-logit'));
+        document.body.append(page);
+        expect(enhanceThemes(page)).toBe(1);
+        expect(page.querySelector('.fw-embed').getAttribute('data-fw-embed-theme')).toBe('light');
+    });
+
+    it('follows a dark page and its toggle', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        mount(host, load('r-dag'));
+        const figure = host.querySelector('.fw-embed');
+        expect(figure.getAttribute('data-fw-embed-theme')).toBe('light');
+        document.documentElement.classList.add('dark');
+        await vi.waitFor(() => expect(figure.getAttribute('data-fw-embed-theme')).toBe('dark'));
+        document.documentElement.classList.remove('dark');
+        await vi.waitFor(() => expect(figure.getAttribute('data-fw-embed-theme')).toBe('light'));
+    });
+
+    it('keys every dark color on the stamped theme', () => {
+        const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../css/framework-embed.css'), 'utf8');
+        const properties = (block) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]).sort();
+        const media = [...css.matchAll(/@media \(prefers-color-scheme: dark\) \{([\s\S]*?)\n\}/g)].flatMap((m) => properties(m[1]));
+        expect(media.length).toBeGreaterThan(10);
+        for (const theme of ['light', 'dark']) {
+            const stamped = [...css.matchAll(new RegExp(`:where\\(\\.fw-embed\\[data-fw-embed-theme="${theme}"\\]\\) \\{([^}]*)\\}`, 'g'))].flatMap((m) => properties(m[1]));
+            expect(stamped).toEqual(media);
+        }
+    });
+});
+
+describe('chart tooltips', () => {
+    it('keeps one tooltip per chart across redraws', () => {
+        const container = document.createElement('div');
+        document.body.append(container);
+        for (let i = 0; i < 3; i++) chartOptions(container).tooltip(null, { clientX: 10, clientY: 10 }, null, { a: i });
+        expect(document.querySelectorAll('.fw-embed__tooltip')).toHaveLength(1);
+        expect(document.querySelector('.fw-embed__tooltip').textContent).toBe('a: 2');
+        document.querySelector('.fw-embed__tooltip').remove();
+    });
+
+    it('stays inside the viewport', () => {
+        const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 200, height: 60, top: 0, left: 0, right: 200, bottom: 60 });
+        const width = document.documentElement.clientWidth || window.innerWidth;
+        const height = document.documentElement.clientHeight || window.innerHeight;
+        const show = textTooltip();
+        show(null, { clientX: width - 5, clientY: height - 5 }, null, 'text');
+        const tip = document.querySelector('.fw-embed__tooltip');
+        expect(parseFloat(tip.style.left) + 200).toBeLessThanOrEqual(width - 8);
+        expect(parseFloat(tip.style.top) + 60).toBeLessThanOrEqual(height - 8);
+        expect(parseFloat(tip.style.left)).toBeGreaterThanOrEqual(8);
+        rect.mockRestore();
+        tip.remove();
     });
 });
 
@@ -185,7 +295,7 @@ describe('figures with light and dark copies', () => {
         expect(source(host).media).toBe('not all');
 
         document.documentElement.classList.add('dark');
-        await vi.waitFor(() => expect(source(host).media).toBe('all'));
+        await vi.waitFor(() => expect(source(host).media).toBe('screen'));
         document.documentElement.classList.remove('dark');
         await vi.waitFor(() => expect(source(host).media).toBe('not all'));
     });
@@ -196,7 +306,8 @@ describe('figures with light and dark copies', () => {
         page.innerHTML = render(themed);
         document.body.append(page);
         expect(enhanceImages(page)).toBe(1);
-        expect(source(page).media).toBe('all');
+        // Screens only: print keeps the light copy
+        expect(source(page).media).toBe('screen');
     });
 
     it('enhances server-rendered markup and forgets removed figures', async () => {

@@ -46,15 +46,20 @@
 		};
 	}
 
-	/** The stored copy, rendered by the site's renderer, with charts drawn. */
+	/** The stored copy, rendered by the site's renderer, with charts drawn and themed figures set. */
 	function Preview( props ) {
 		var ref = useRef();
 		var doc = parse( props.document );
 		var html = doc && window.FrameworkEmbed ? window.FrameworkEmbed.render( doc ) : '';
 		useEffect(
 			function () {
-				if ( ref.current && window.FrameworkEmbed && window.FrameworkEmbed.enhanceCharts ) {
-					window.FrameworkEmbed.enhanceCharts( ref.current );
+				var embed = window.FrameworkEmbed;
+				if ( ref.current && embed ) {
+					[ 'enhanceCharts', 'enhanceImages', 'enhanceScales', 'enhanceThemes' ].forEach( function ( name ) {
+						if ( typeof embed[ name ] === 'function' ) {
+							embed[ name ]( ref.current );
+						}
+					} );
 				}
 			},
 			[ html ]

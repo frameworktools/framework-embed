@@ -135,6 +135,16 @@ final class FrameworkEmbedKernelTest extends KernelTestBase {
     $this->assertContains('framework_embed/chart', $build['#attached']['library']);
   }
 
+  public function testAThemedFigureAttachesTheScript(): void {
+    $text = "<p>https://framework.pub/d/r-ggplot-themed</p>";
+    $this->filtered($text);
+    $this->afterResponse();
+    [$html, $build] = $this->filtered($text);
+
+    $this->assertStringContainsString('data-fw-embed-themed', $html);
+    $this->assertContains('framework_embed/chart', $build['#attached']['library']);
+  }
+
   public function testEveryFixtureMatchesTheSpec(): void {
     $text = '';
     $names = [];

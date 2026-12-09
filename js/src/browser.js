@@ -63,6 +63,8 @@ export function mount(element, doc, options = {}) {
     enhanceOutput(element);
     enhanceTrees(element);
     enhanceImages(element);
+    enhanceScales(element);
+    enhanceThemes(element);
     return element.firstElementChild;
 }
 
@@ -133,6 +135,31 @@ export function enhanceTrees(root = document) {
             button.textContent = clipped ? 'Show more' : 'Show less';
             button.setAttribute('aria-expanded', String(!clipped));
         });
+    }
+}
+
+// --- scale switches ---
+// A coefficient table's scale switch is a radio group named for its artifact and version. When the same embed
+// appears twice on a page, this renames the later copy's group so each switch works alone.
+
+let scaleSerial = 0;
+
+export function enhanceScales(root = document) {
+    if (typeof document === 'undefined') return;
+    for (const scales of root.querySelectorAll('.fw-embed__scales')) {
+        const inputs = [...scales.querySelectorAll('input[type="radio"]')];
+        const name = inputs[0]?.name ?? '';
+        if (name === '') continue;
+        const owner = [...document.querySelectorAll('input[type="radio"]')].find((input) => input.name === name)?.closest('.fw-embed__scales');
+        if (owner && owner !== scales) {
+            const renamed = `${name}-r${++scaleSerial}`;
+            for (const input of inputs) input.name = renamed;
+        }
+        // The page's parser checks one radio per name, so a repeated group may have lost its default
+        for (const group of owner && owner !== scales ? [owner, scales] : [scales]) {
+            const radios = [...group.querySelectorAll('input[type="radio"]')];
+            if (radios.length > 0 && !radios.some((input) => input.checked)) radios[0].checked = true;
+        }
     }
 }
 
@@ -364,25 +391,49 @@ function tooltipText(value) {
     return Object.entries(value).map(([key, item]) => `${key}: ${item !== null && typeof item === 'object' ? JSON.stringify(item) : String(item)}`).join('\n');
 }
 
-// A vega tooltip handler that writes text only.
-export function textTooltip() {
-    let tip = null;
+// One tooltip element per chart container, reused across redraws.
+const tooltips = new Map();
+
+function removeTooltip(owner) {
+    tooltips.get(owner)?.remove();
+    tooltips.delete(owner);
+}
+
+// A vega tooltip handler that writes text only. With an owner (a chart container), every handler for that owner
+// shares one tooltip element.
+export function textTooltip(owner = null) {
+    let own = null;
     return (handler, event, item, value) => {
+        let tip = owner ? tooltips.get(owner) ?? null : own;
         const text = tooltipText(value);
         if (text === '') {
             if (tip) tip.hidden = true;
             return;
         }
-        if (!tip) {
+        if (!tip || !tip.isConnected) {
             tip = document.createElement('div');
             tip.className = 'fw-embed__tooltip';
             tip.setAttribute('role', 'tooltip');
             document.body.append(tip);
+            if (owner) tooltips.set(owner, tip); else own = tip;
         }
         tip.textContent = text;
         tip.hidden = false;
-        tip.style.left = `${(event?.clientX ?? 0) + 12}px`;
-        tip.style.top = `${(event?.clientY ?? 0) + 12}px`;
+        // Below and right of the pointer, flipped or clamped to stay in the viewport
+        const x = (event?.clientX ?? 0) + 12;
+        const y = (event?.clientY ?? 0) + 12;
+        const width = document.documentElement.clientWidth || window.innerWidth || 0;
+        const height = document.documentElement.clientHeight || window.innerHeight || 0;
+        // Measured at the corner, where nothing narrows it
+        tip.style.left = '0px';
+        tip.style.top = '0px';
+        const box = tip.getBoundingClientRect();
+        let left = x;
+        let top = y;
+        if (width > 0 && left + box.width > width - 8) left = Math.max(8, Math.min(x - 24 - box.width, width - box.width - 8));
+        if (height > 0 && top + box.height > height - 8) top = Math.max(8, Math.min(y - 24 - box.height, height - box.height - 8));
+        tip.style.left = `${Math.round(left)}px`;
+        tip.style.top = `${Math.round(top)}px`;
     };
 }
 
@@ -472,7 +523,7 @@ export function chartOptions(container, theme = chartTheme(container)) {
         ast: true,
         ...(config.vegaInterpreter ? { expr: config.vegaInterpreter } : {}),
         loader: blockingLoader,
-        tooltip: textTooltip(),
+        tooltip: textTooltip(container),
     };
 }
 
@@ -486,14 +537,14 @@ function themeKey(theme) {
 
 // --- themed figures ---
 // An SVG figure with light and dark copies ships as <picture> whose dark source is off (media="not all"). The script
-// turns it on when the page is dark, and a site's theme toggle switches it.
+// turns it on for screens when the page is dark, and a site's theme toggle switches it. Print keeps the light copy.
 
 const themedPictures = new Set();
 
 function applyPictureTheme(picture) {
     const source = picture.querySelector('source');
     if (!source) return;
-    const media = prefersDark(picture) ? 'all' : 'not all';
+    const media = prefersDark(picture) ? 'screen' : 'not all';
     if (source.media !== media) source.media = media;
 }
 
@@ -508,14 +559,41 @@ export function enhanceImages(root = document) {
     return pictures.length;
 }
 
+// --- page theme ---
+// Each figure gets data-fw-embed-theme="dark" or "light" from prefersDark(), and the stylesheet keys its dark colors
+// on it. Without this script, the stylesheet falls back to the page's markers and the operating system preference.
+
+const themedEmbeds = new Set();
+
+function applyEmbedTheme(figure) {
+    const theme = prefersDark(figure) ? 'dark' : 'light';
+    if (figure.getAttribute('data-fw-embed-theme') !== theme) figure.setAttribute('data-fw-embed-theme', theme);
+}
+
+export function enhanceThemes(root = document) {
+    if (typeof document === 'undefined') return 0;
+    const figures = [...root.querySelectorAll('.fw-embed')];
+    if (root instanceof Element && root.classList.contains('fw-embed')) figures.unshift(root);
+    for (const figure of figures) {
+        themedEmbeds.add(figure);
+        applyEmbedTheme(figure);
+    }
+    if (figures.length > 0) watchThemes();
+    return figures.length;
+}
+
 function recheckThemes() {
     themeScheduled = false;
+    for (const figure of themedEmbeds) {
+        if (!figure.isConnected) { themedEmbeds.delete(figure); continue; }
+        applyEmbedTheme(figure);
+    }
     for (const picture of themedPictures) {
         if (!picture.isConnected) { themedPictures.delete(picture); continue; }
         applyPictureTheme(picture);
     }
     for (const [container, state] of drawn) {
-        if (!container.isConnected) { state.result?.finalize?.(); drawn.delete(container); continue; }
+        if (!container.isConnected) { state.result?.finalize?.(); drawn.delete(container); removeTooltip(container); continue; }
         if (themeKey(chartTheme(container)) !== state.key) drawChart(container);
     }
 }
@@ -576,6 +654,7 @@ async function drawChart(container) {
         view.className = 'fw-embed__chart-view';
         if (old) view.style.minHeight = `${old.offsetHeight}px`;
         previous?.result?.finalize?.();
+        if (tooltips.has(container)) tooltips.get(container).hidden = true;
         old?.remove();
         container.prepend(view);
         const width = view.clientWidth;
@@ -590,6 +669,7 @@ async function drawChart(container) {
     } catch (error) {
         if (drawn.get(container)?.generation !== generation) return;
         drawn.delete(container);
+        removeTooltip(container);
         resizeObserver?.unobserve(container);
         container.querySelector('.fw-embed__chart-view')?.remove();
         container.querySelector('.fw-embed__fallback')?.classList.remove('fw-embed__sr-only');
@@ -629,11 +709,30 @@ export class FrameworkArtifactElement extends Base {
     static get observedAttributes() { return ['src']; }
 
     connectedCallback() {
-        if (this.getAttribute('data-fw-embed-state') !== 'ready') this.load();
+        this._connected = true;
+        if (this.getAttribute('data-fw-embed-state') === 'ready') return;
+        // Parsed before its children, as when this script runs in <head> without defer: a stored
+        // document may still be on its way, so wait for the rest of the page before fetching src.
+        if (document.readyState === 'loading' && !this.storedDocument()) {
+            if (!this._waiting) {
+                this._waiting = true;
+                document.addEventListener('DOMContentLoaded', () => {
+                    this._waiting = false;
+                    if (this.isConnected && this.getAttribute('data-fw-embed-state') !== 'ready') this.load();
+                }, { once: true });
+            }
+            return;
+        }
+        this.load();
     }
 
+    disconnectedCallback() {
+        this._connected = false;
+    }
+
+    // An upgrade reports existing attributes before connectedCallback, which loads them; later changes load here.
     attributeChangedCallback(name, previous, next) {
-        if (previous !== null && previous !== next && this.isConnected) this.load();
+        if (previous !== next && this._connected && this.isConnected && !this._waiting) this.load();
     }
 
     // A stored document in a direct <script type="application/json"> child, if any.

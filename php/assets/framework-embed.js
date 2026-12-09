@@ -804,11 +804,12 @@ function renderCoefficients(table, model, level, doc) {
   if (bayesian && columnIndex(table, "ratio_estimate") < 0) ratio = null;
   if (ratio === null) return coefficientTable(table, doc, "coefficients", coefficientColumns(table, level, bayesian ? "Posterior mean" : "Estimate", false));
   const logScale = Object.hasOwn(LOG_SCALES, ratio) ? LOG_SCALES[ratio] : "Coefficient";
+  const name = `fw-embed-scale${tips.prefix.slice("fw-embed-tip".length, -1)}`;
   return [
-    '<form class="fw-embed__scales">',
+    '<div class="fw-embed__scales">',
     `<div class="fw-embed__switch" role="radiogroup" aria-label="Scale">`,
-    `<label><input type="radio" name="fw-embed-scale" value="ratio" checked=""> ${escapeHtml(ratio)}</label>`,
-    `<label><input type="radio" name="fw-embed-scale" value="model"> ${escapeHtml(logScale)}</label>`,
+    `<label><input type="radio" name="${name}" value="ratio" checked=""> ${escapeHtml(ratio)}</label>`,
+    `<label><input type="radio" name="${name}" value="model"> ${escapeHtml(logScale)}</label>`,
     "</div>",
     '<div class="fw-embed__scale fw-embed__scale--ratio">',
     coefficientTable(table, doc, "coefficients", coefficientColumns(table, level, ratio, true)),
@@ -816,7 +817,7 @@ function renderCoefficients(table, model, level, doc) {
     '<div class="fw-embed__scale fw-embed__scale--model">',
     coefficientTable(table, doc, "coefficients", coefficientColumns(table, level, logScale, false)),
     "</div>",
-    "</form>"
+    "</div>"
   ].join("\n");
 }
 function coefficientColumns(table, level, estimateLabel, exponentiated) {
@@ -1040,20 +1041,20 @@ function dagNames(names, labels) {
   return names.map((name) => `<code class="fw-embed__var">${escapeHtml(labels.get(name) ?? name)}</code>`).join(", ");
 }
 var dagNameList = (value) => Array.isArray(value) && value.every((name) => typeof name === "string") ? value : null;
-function dagAnalysisLabel(blocks) {
-  const sets = blocks.some((block) => block.includes("adjustment sets"));
-  const implications = blocks.includes('<p class="fw-embed__note">Testable implications:</p>');
+function dagAnalysisLabel(sets, implications) {
   if (sets && implications) return "Adjustment sets and testable implications";
   return implications ? "Testable implications" : "Causal adjustment sets";
 }
 function dagAnalysis(analysis, labels) {
-  if (!isObject(analysis)) return [];
+  if (!isObject(analysis)) return { blocks: [], label: dagAnalysisLabel(false, false) };
   const blocks = [];
+  let hasSets = false;
   const exposures = dagNameList(analysis.exposures) ?? [];
   const outcomes = dagNameList(analysis.outcomes) ?? [];
   if (exposures.length > 0 && outcomes.length > 0 && Array.isArray(analysis.adjustment_sets)) {
     const sets = analysis.adjustment_sets.map(dagNameList).filter((set) => set !== null);
     const effect = analysis.effect === "direct" ? "direct" : "total";
+    hasSets = true;
     blocks.push(`<p class="fw-embed__note">Minimal sufficient adjustment sets for the ${effect} effect of ${dagNames(exposures, labels)} on ${dagNames(outcomes, labels)}:</p>`);
     if (sets.length === 0) blocks.push('<p class="fw-embed__dag-result">No set of observed variables identifies the effect.</p>');
     else if (sets.length === 1 && sets[0].length === 0) blocks.push('<p class="fw-embed__dag-result">No adjustment is needed.</p>');
@@ -1068,7 +1069,7 @@ function dagAnalysis(analysis, labels) {
       "</ul>"
     );
   }
-  return blocks;
+  return { blocks, label: dagAnalysisLabel(hasSets, implications.length > 0) };
 }
 function dagCode(label, block) {
   if (!isObject(block)) return null;
@@ -1105,7 +1106,7 @@ function renderDag(doc) {
   const analysis = dagAnalysis(data.analysis, labels);
   parts.push(
     ...details("Description", description),
-    ...details(dagAnalysisLabel(analysis), analysis),
+    ...details(analysis.label, analysis.blocks),
     ...details("DAGitty specification", dagitty === null ? [] : [dagitty]),
     ...details(`${language} code`, code === null ? [] : [code])
   );
@@ -1715,6 +1716,8 @@ function mount(element, doc, options = {}) {
   enhanceOutput(element);
   enhanceTrees(element);
   enhanceImages(element);
+  enhanceScales(element);
+  enhanceThemes(element);
   return element.firstElementChild;
 }
 function enhanceCopy(root = document) {
@@ -1773,6 +1776,24 @@ function enhanceTrees(root = document) {
       button.textContent = clipped ? "Show more" : "Show less";
       button.setAttribute("aria-expanded", String(!clipped));
     });
+  }
+}
+var scaleSerial = 0;
+function enhanceScales(root = document) {
+  if (typeof document === "undefined") return;
+  for (const scales of root.querySelectorAll(".fw-embed__scales")) {
+    const inputs = [...scales.querySelectorAll('input[type="radio"]')];
+    const name = inputs[0]?.name ?? "";
+    if (name === "") continue;
+    const owner = [...document.querySelectorAll('input[type="radio"]')].find((input) => input.name === name)?.closest(".fw-embed__scales");
+    if (owner && owner !== scales) {
+      const renamed = `${name}-r${++scaleSerial}`;
+      for (const input of inputs) input.name = renamed;
+    }
+    for (const group2 of owner && owner !== scales ? [owner, scales] : [scales]) {
+      const radios = [...group2.querySelectorAll('input[type="radio"]')];
+      if (radios.length > 0 && !radios.some((input) => input.checked)) radios[0].checked = true;
+    }
   }
 }
 var tipsWatched = false;
@@ -1984,24 +2005,43 @@ function tooltipText(value) {
   if (typeof value !== "object") return String(value);
   return Object.entries(value).map(([key, item]) => `${key}: ${item !== null && typeof item === "object" ? JSON.stringify(item) : String(item)}`).join("\n");
 }
-function textTooltip() {
-  let tip2 = null;
+var tooltips = /* @__PURE__ */ new Map();
+function removeTooltip(owner) {
+  tooltips.get(owner)?.remove();
+  tooltips.delete(owner);
+}
+function textTooltip(owner = null) {
+  let own = null;
   return (handler, event, item, value) => {
+    let tip2 = owner ? tooltips.get(owner) ?? null : own;
     const text2 = tooltipText(value);
     if (text2 === "") {
       if (tip2) tip2.hidden = true;
       return;
     }
-    if (!tip2) {
+    if (!tip2 || !tip2.isConnected) {
       tip2 = document.createElement("div");
       tip2.className = "fw-embed__tooltip";
       tip2.setAttribute("role", "tooltip");
       document.body.append(tip2);
+      if (owner) tooltips.set(owner, tip2);
+      else own = tip2;
     }
     tip2.textContent = text2;
     tip2.hidden = false;
-    tip2.style.left = `${(event?.clientX ?? 0) + 12}px`;
-    tip2.style.top = `${(event?.clientY ?? 0) + 12}px`;
+    const x = (event?.clientX ?? 0) + 12;
+    const y = (event?.clientY ?? 0) + 12;
+    const width = document.documentElement.clientWidth || window.innerWidth || 0;
+    const height = document.documentElement.clientHeight || window.innerHeight || 0;
+    tip2.style.left = "0px";
+    tip2.style.top = "0px";
+    const box = tip2.getBoundingClientRect();
+    let left = x;
+    let top = y;
+    if (width > 0 && left + box.width > width - 8) left = Math.max(8, Math.min(x - 24 - box.width, width - box.width - 8));
+    if (height > 0 && top + box.height > height - 8) top = Math.max(8, Math.min(y - 24 - box.height, height - box.height - 8));
+    tip2.style.left = `${Math.round(left)}px`;
+    tip2.style.top = `${Math.round(top)}px`;
   };
 }
 var COMPOSITE = ["facet", "repeat", "concat", "hconcat", "vconcat"];
@@ -2074,7 +2114,7 @@ function chartOptions(container, theme = chartTheme(container)) {
     ast: true,
     ...config.vegaInterpreter ? { expr: config.vegaInterpreter } : {},
     loader: blockingLoader,
-    tooltip: textTooltip()
+    tooltip: textTooltip(container)
   };
 }
 var drawn = /* @__PURE__ */ new Map();
@@ -2087,7 +2127,7 @@ var themedPictures = /* @__PURE__ */ new Set();
 function applyPictureTheme(picture) {
   const source = picture.querySelector("source");
   if (!source) return;
-  const media = prefersDark(picture) ? "all" : "not all";
+  const media = prefersDark(picture) ? "screen" : "not all";
   if (source.media !== media) source.media = media;
 }
 function enhanceImages(root = document) {
@@ -2100,8 +2140,31 @@ function enhanceImages(root = document) {
   if (pictures.length > 0) watchThemes();
   return pictures.length;
 }
+var themedEmbeds = /* @__PURE__ */ new Set();
+function applyEmbedTheme(figure) {
+  const theme = prefersDark(figure) ? "dark" : "light";
+  if (figure.getAttribute("data-fw-embed-theme") !== theme) figure.setAttribute("data-fw-embed-theme", theme);
+}
+function enhanceThemes(root = document) {
+  if (typeof document === "undefined") return 0;
+  const figures = [...root.querySelectorAll(".fw-embed")];
+  if (root instanceof Element && root.classList.contains("fw-embed")) figures.unshift(root);
+  for (const figure of figures) {
+    themedEmbeds.add(figure);
+    applyEmbedTheme(figure);
+  }
+  if (figures.length > 0) watchThemes();
+  return figures.length;
+}
 function recheckThemes() {
   themeScheduled = false;
+  for (const figure of themedEmbeds) {
+    if (!figure.isConnected) {
+      themedEmbeds.delete(figure);
+      continue;
+    }
+    applyEmbedTheme(figure);
+  }
   for (const picture of themedPictures) {
     if (!picture.isConnected) {
       themedPictures.delete(picture);
@@ -2113,6 +2176,7 @@ function recheckThemes() {
     if (!container.isConnected) {
       state.result?.finalize?.();
       drawn.delete(container);
+      removeTooltip(container);
       continue;
     }
     if (themeKey(chartTheme(container)) !== state.key) drawChart(container);
@@ -2169,6 +2233,7 @@ async function drawChart(container) {
     view.className = "fw-embed__chart-view";
     if (old) view.style.minHeight = `${old.offsetHeight}px`;
     previous?.result?.finalize?.();
+    if (tooltips.has(container)) tooltips.get(container).hidden = true;
     old?.remove();
     container.prepend(view);
     const width = view.clientWidth;
@@ -2186,6 +2251,7 @@ async function drawChart(container) {
   } catch (error) {
     if (drawn.get(container)?.generation !== generation) return;
     drawn.delete(container);
+    removeTooltip(container);
     resizeObserver?.unobserve(container);
     container.querySelector(".fw-embed__chart-view")?.remove();
     container.querySelector(".fw-embed__fallback")?.classList.remove("fw-embed__sr-only");
@@ -2220,10 +2286,26 @@ var FrameworkArtifactElement = class extends Base {
     return ["src"];
   }
   connectedCallback() {
-    if (this.getAttribute("data-fw-embed-state") !== "ready") this.load();
+    this._connected = true;
+    if (this.getAttribute("data-fw-embed-state") === "ready") return;
+    if (document.readyState === "loading" && !this.storedDocument()) {
+      if (!this._waiting) {
+        this._waiting = true;
+        document.addEventListener("DOMContentLoaded", () => {
+          this._waiting = false;
+          if (this.isConnected && this.getAttribute("data-fw-embed-state") !== "ready") this.load();
+        }, { once: true });
+      }
+      return;
+    }
+    this.load();
   }
+  disconnectedCallback() {
+    this._connected = false;
+  }
+  // An upgrade reports existing attributes before connectedCallback, which loads them; later changes load here.
   attributeChangedCallback(name, previous, next) {
-    if (previous !== null && previous !== next && this.isConnected) this.load();
+    if (previous !== next && this._connected && this.isConnected && !this._waiting) this.load();
   }
   // A stored document in a direct <script type="application/json"> child, if any.
   storedDocument() {
@@ -2311,6 +2393,8 @@ export {
   enhanceCopy,
   enhanceImages,
   enhanceOutput,
+  enhanceScales,
+  enhanceThemes,
   enhanceTips,
   enhanceTrees,
   escapeHtml,

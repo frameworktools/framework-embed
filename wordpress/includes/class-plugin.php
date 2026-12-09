@@ -37,6 +37,12 @@ final class Framework_Embed_Plugin {
 	const CONTENT_FILTERS = array( 'the_content', 'widget_text_content', 'widget_block_content' );
 
 	/**
+	 * The element that wraps every figure. wptexturize leaves its text alone,
+	 * so a block theme's texturizing of the whole template skips the figure.
+	 */
+	const RAW_TAG = 'framework-embed-raw';
+
+	/**
 	 * The shared instance.
 	 *
 	 * @var Framework_Embed_Plugin|null
@@ -44,7 +50,7 @@ final class Framework_Embed_Plugin {
 	private static $instance = null;
 
 	/**
-	 * Figures held back from wpautop and wptexturize, by placeholder token.
+	 * Figures held back from the content filters, by placeholder token.
 	 *
 	 * @var array<string, string>
 	 */
@@ -65,6 +71,7 @@ final class Framework_Embed_Plugin {
 		foreach ( self::CONTENT_FILTERS as $filter ) {
 			add_filter( $filter, array( $this, 'restore_placeholders' ), 9999 );
 		}
+		add_filter( 'no_texturize_tags', array( $this, 'no_texturize_tags' ) );
 		Framework_Embed_Live::register();
 		Framework_Embed_Stored::register();
 	}
@@ -73,7 +80,7 @@ final class Framework_Embed_Plugin {
 	public function init(): void {
 		$url = plugins_url( 'vendor-embed/assets/', FRAMEWORK_EMBED_FILE );
 		wp_register_style( 'framework-embed', $url . 'framework-embed.css', array(), Assets::version() );
-		wp_add_inline_style( 'framework-embed', '.framework-embed-notice{border-left:4px solid #d63638;padding:.5em 1em;background:#fcf0f1;color:#1e1e1e;font-size:.875em}' );
+		wp_add_inline_style( 'framework-embed', 'framework-embed-raw{display:block}.framework-embed-notice{border-left:4px solid #d63638;padding:.5em 1em;background:#fcf0f1;color:#1e1e1e;font-size:.875em}' );
 		wp_register_script(
 			'framework-embed',
 			$url . 'framework-embed.iife.js',
@@ -274,14 +281,15 @@ final class Framework_Embed_Plugin {
 
 	/**
 	 * Enqueues the stylesheet, and the script when the figure holds a chart,
-	 * variable tips, a code snippet, or a long tree (the script draws charts, opens tips on
-	 * hover beside their term, shows a snippet's copy and output buttons, and clips long trees).
+	 * variable tips, a code snippet, a long tree, or light and dark copies (the script draws
+	 * charts, opens tips on hover beside their term, shows a snippet's copy and output buttons,
+	 * clips long trees, and shows the dark copy on a dark page).
 	 *
 	 * @param string $html Rendered figure.
 	 */
 	public function enqueue( string $html ): void {
 		wp_enqueue_style( 'framework-embed' );
-		if ( str_contains( $html, 'data-fw-embed-chart' ) || str_contains( $html, 'fw-embed__term' ) || str_contains( $html, 'fw-embed__snippet' ) || str_contains( $html, 'data-fw-embed-clip' ) ) {
+		if ( str_contains( $html, 'data-fw-embed-chart' ) || str_contains( $html, 'fw-embed__term' ) || str_contains( $html, 'fw-embed__snippet' ) || str_contains( $html, 'data-fw-embed-clip' ) || str_contains( $html, 'data-fw-embed-themed' ) ) {
 			wp_enqueue_script( 'framework-embed' );
 		}
 	}
@@ -299,20 +307,44 @@ final class Framework_Embed_Plugin {
 			return false;
 		}
 
-		return $this->protect( Framework_Embed_Live::render( (string) $url ) );
+		return $this->protect( $this->raw( Framework_Embed_Live::render( (string) $url ) ) );
 	}
 
 	/**
-	 * Hides a figure from wpautop when called from a content filter.
-	 * Autoembed runs before wpautop, which would add <br> and <p> tags inside
-	 * the figure. Hand it a block-level placeholder and put the figure back
-	 * after the formatting filters.
+	 * Wraps rendered HTML in the element wptexturize skips. A block theme
+	 * runs wptexturize over the whole template after its blocks, outside any
+	 * content filter, so protect() cannot hold the figure back from it.
+	 *
+	 * @param string $html Rendered HTML.
+	 */
+	public function raw( string $html ): string {
+		return '' === $html ? '' : '<' . self::RAW_TAG . '>' . $html . '</' . self::RAW_TAG . '>';
+	}
+
+	/**
+	 * Adds the wrapper element to the elements wptexturize skips.
+	 *
+	 * @param mixed $tags Element names.
+	 * @return array
+	 */
+	public function no_texturize_tags( $tags ): array {
+		$tags   = is_array( $tags ) ? $tags : array();
+		$tags[] = self::RAW_TAG;
+
+		return $tags;
+	}
+
+	/**
+	 * Hides a figure from the later content filters when called from one.
+	 * wpautop would add <br> and <p> tags inside the figure, wptexturize would
+	 * curl its quotes and dashes, and do_shortcode would run shortcodes in its
+	 * text and chart data. Hand them a block-level placeholder and put the
+	 * figure back after the last filter.
 	 *
 	 * @param string $html Rendered HTML.
 	 */
 	public function protect( string $html ): string {
-		$filter = current_filter();
-		if ( '' !== $html && in_array( $filter, self::CONTENT_FILTERS, true ) && false !== has_filter( $filter, 'wpautop' ) ) {
+		if ( '' !== $html && in_array( current_filter(), self::CONTENT_FILTERS, true ) ) {
 			$token                   = bin2hex( random_bytes( 8 ) );
 			$this->pending[ $token ] = $html;
 
@@ -356,7 +388,7 @@ final class Framework_Embed_Plugin {
 	public function render_block( $attributes ): string {
 		$html = Framework_Embed_Stored::render( is_array( $attributes ) ? $attributes : array() );
 
-		return '' === $html ? '' : '<div ' . get_block_wrapper_attributes() . '>' . $html . '</div>';
+		return '' === $html ? '' : $this->protect( '<div ' . get_block_wrapper_attributes() . '>' . $this->raw( $html ) . '</div>' );
 	}
 
 	/**
@@ -367,7 +399,7 @@ final class Framework_Embed_Plugin {
 	public function render_shortcode( $atts ): string {
 		$atts = shortcode_atts( array( 'url' => '' ), $atts, 'framework_artifact' );
 
-		return Framework_Embed_Live::render( html_entity_decode( (string) $atts['url'], ENT_QUOTES ) );
+		return $this->protect( $this->raw( Framework_Embed_Live::render( html_entity_decode( (string) $atts['url'], ENT_QUOTES ) ) ) );
 	}
 
 	/**

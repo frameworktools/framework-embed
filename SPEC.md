@@ -159,7 +159,7 @@ The JavaScript and PHP renderers produce identical HTML for each embed document,
 - `vega-lite`: `<div class="fw-embed__chart" data-fw-embed-chart>` containing the specification in `<script type="application/json">` and a fallback: the chart's static image when the document has one, otherwise its alt text and a link to the artifact. The JavaScript bundle renders the chart with `vega-embed`, which replaces the fallback. Without JavaScript, the fallback remains visible.
 - `page`: a link card.
 
-The stylesheet exposes custom properties, listed under "Theming". It follows `prefers-color-scheme` and any `data-theme="dark"` or `.dark` ancestor.
+The stylesheet exposes custom properties, listed under "Theming". It follows `prefers-color-scheme`, any `data-theme="dark"` or `.dark` ancestor, and the theme the JS bundle stamps on the figure.
 
 ## Security rules for consumers
 
@@ -298,21 +298,21 @@ The interval header takes its level from the `confidence_level` metric, such as 
 A frequentist model with `model.exponentiate` set renders each coefficient table twice, once on the ratio scale and once on the model scale, with a switch between them. A Bayesian model does the same only when its table has `ratio_estimate`.
 
 ```html
-<form class="fw-embed__scales">
+<div class="fw-embed__scales">
 <div class="fw-embed__switch" role="radiogroup" aria-label="Scale">
-<label><input type="radio" name="fw-embed-scale" value="ratio" checked=""> Odds ratio</label>
-<label><input type="radio" name="fw-embed-scale" value="model"> Log odds</label>
+<label><input type="radio" name="fw-embed-scale-{key}-{version}" value="ratio" checked=""> Odds ratio</label>
+<label><input type="radio" name="fw-embed-scale-{key}-{version}" value="model"> Log odds</label>
 </div>
 <div class="fw-embed__scale fw-embed__scale--ratio">…coefficient table…</div>
 <div class="fw-embed__scale fw-embed__scale--model">…coefficient table…</div>
-</form>
+</div>
 ```
 
 - The first label is `model.exponentiate`. The second is `Log odds` for `Odds ratio`, `Log hazard` for `Hazard ratio`, `Log rate` for `Rate ratio` and `Incidence rate ratio`, `Log time` for `Time ratio`, and `Coefficient` otherwise.
 - The ratio table's estimate header is the first label. For a frequentist model, its estimate and interval bounds are `exp` of the model-scale values, and its standard error is the delta-method `exp(estimate) * std_error`. Statistic and p-value are unchanged. Intercept rows are exponentiated like any other row. A Bayesian model's ratio table reads the `ratio_` columns instead (see "Bayesian models").
 - The model table's estimate header is the second label, and its values come from the document unchanged.
 - The stylesheet shows the ratio table and hides the model table until the `model` input is checked, using `:has()`. No JavaScript is involved.
-- Each embed's radio inputs sit in their own `<form>`, so embeds on one page switch independently even though the inputs share a `name`. A host that removes the inputs loses the switch, and the stylesheet hides the empty switch and shows only the ratio table.
+- The radio group's `name` is `fw-embed-scale-{key}-{version}`, as tip ids are built (see "Variable tips"), or `fw-embed-scale` when `key` is not a safe id. There is no `<form>`, which a host's own form would break. Different artifacts on one page switch independently. The JS bundle's `enhanceScales` renames the group of a repeated copy of the same artifact and version. A host that removes the inputs loses the switch, and the stylesheet hides the empty switch and shows only the ratio table.
 
 `exp` is fdlibm's `exp`, computed with IEEE basic operations only, so the JS and PHP renderers agree bit for bit. Platform `exp` functions can differ in the last place.
 
@@ -611,7 +611,7 @@ When `image.light_url` and `image.dark_url` are both safe URLs, and `dark_url` d
 
 The `<img>` attributes are the same as without copies, with `src` set to `light_url`. When either URL is missing or unsafe, the image is written as above, from `url`, and neither copy is used. The themed panel is transparent: the light copy has no background of its own, and the dark copy reads on black, charcoal, or brown pages alike.
 
-Without JavaScript the light copy shows, since most pages are light and a reader's system preference says nothing about the page. The JS bundle's `enhanceImages` points each `picture[data-fw-embed-themed]` at the page's own theme, decided as charts decide it (see "Chart display"): the source's `media` becomes `all` on a dark page and `not all` on a light one. It sets it again when the site switches themes on `<html>` or `<body>` or the system preference changes, so a site's theme toggle picks the copy too. Only the copy shown is downloaded.
+Without JavaScript the light copy shows, since most pages are light and a reader's system preference says nothing about the page. The JS bundle's `enhanceImages` points each `picture[data-fw-embed-themed]` at the page's own theme, decided as charts decide it (see "Chart display"): the source's `media` becomes `screen` on a dark page and `not all` on a light one. Print keeps the light copy. It sets it again when the site switches themes on `<html>` or `<body>` or the system preference changes, so a site's theme toggle picks the copy too. Only the copy shown is downloaded.
 
 ### `vega-lite`
 
@@ -644,7 +644,7 @@ Stored specifications render in the host site's origin. Chart renderers must pre
 - **Expression interpreter.** Vega parses expressions to an AST (`ast: true`) and evaluates them with its CSP-safe interpreter rather than `new Function`. The pinned `vega-embed` 7.1.0 build includes `vega-interpreter`. Sites may supply a custom interpreter with `configure({vegaInterpreter})`.
 - **No embed options from the specification.** The renderer strips top-level `usermeta` before rendering so `usermeta.embedOptions` cannot override safety options or the loader.
 - **No actions.** `actions: false` hides the export, source, and editor menu.
-- **Text tooltips.** Tooltips render via `textContent` in `.fw-embed__tooltip`, showing HTML in tooltip values as plain text.
+- **Text tooltips.** Tooltips render via `textContent` in `.fw-embed__tooltip`, showing HTML in tooltip values as plain text. Each chart has one tooltip element, kept across redraws and inside the viewport.
 - **Configuration precedence.** `configure({vegaOptions})` may customize the renderer, theme, or size, while the safety options above always take precedence.
 
 ### `page`
@@ -777,7 +777,7 @@ The stylesheet themes through these custom properties, set on `.fw-embed` or any
 | `--fw-embed-tip-bg` | `#1f2229` in both modes | Variable tip background |
 | `--fw-embed-tip-fg` | `#f4f5f7` in both modes | Variable tip text |
 
-Muted text, borders, and rules mix the current text color with transparency, so they suit light and dark pages. The accent and warning colors change under `prefers-color-scheme: dark` and under a `data-theme="dark"` or `.dark` ancestor. A `data-theme="light"` or `.light` ancestor keeps the light colors. The defaults are declared with `:where()`, so any host rule that sets a property wins. Image artifacts sit on a white panel in both themes, except SVG figures with light and dark copies, which sit on the page.
+Muted text, borders, and rules mix the current text color with transparency, so they suit light and dark pages. The accent, warning, syntax, and DAG colors change under `prefers-color-scheme: dark` and under a `data-theme="dark"` or `.dark` ancestor. A `data-theme="light"` or `.light` ancestor keeps the light colors. The JS bundle's `enhanceThemes` sets `data-fw-embed-theme="dark"` or `"light"` on each `.fw-embed`, decided as for charts (see "Chart display"), and the stylesheet's rules for that attribute come last, so a light page on a system in dark mode keeps the light colors. The defaults are declared with `:where()`, so any host rule that sets a property wins. Image artifacts sit on a white panel in both themes, except SVG figures with light and dark copies, which sit on the page.
 
 Numbers use `--fw-embed-mono`: numeric table cells (`td.fw-embed__num`), numeric statistic values (`dd.fw-embed__num`), and the counts in notes (`span.fw-embed__num`), at 0.92em of the surrounding text with tabular figures. Labels, headers, and prose keep the host font. The default stack starts with JetBrains Mono. The stylesheet declares it with `@font-face`, weights 400 and 600, from `@fontsource/jetbrains-mono` 5.2.8 on jsDelivr, with `font-display: swap`. Its `unicode-range` is Basic Latin plus the no-break space, en and em dashes, and the minus sign. That covers the letters in interval cells ("to") and formulas, which share the mono stack. A site that sets `--fw-embed-mono` to another stack never downloads the font.
 

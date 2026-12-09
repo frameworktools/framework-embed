@@ -79,6 +79,10 @@ export function enhanceOutput(root?: ParentNode): void;
 export function enhanceTrees(root?: ParentNode): void;
 /** Points themed figures (light and dark copies) at the page's theme, and follows it when it changes. Returns how many. */
 export function enhanceImages(root?: ParentNode): number;
+/** Stamps data-fw-embed-theme="dark" or "light" on each .fw-embed from the page around it, and follows theme changes. */
+export function enhanceThemes(root?: ParentNode): number;
+/** Renames a repeated embed's scale switch so each copy switches on its own. */
+export function enhanceScales(root?: ParentNode): void;
 export function loadVegaEmbed(): Promise<NonNullable<Config['vegaEmbed']>>;
 /** Light or dark from the page: markers, then background luminance, then color-scheme, then the OS. */
 export function prefersDark(element: Element): boolean;
@@ -118,7 +122,7 @@ export function heightFor(panel: number): number;
 export function fittedSpec(spec: Record<string, unknown>, layout: FacetLayout, plan: FitPlan): Record<string, unknown>;
 /** Draws with vegaEmbed, sizing a facet to `width`, measuring, and correcting once. The result has `fitted` when it fit. */
 export function fitChart(vegaEmbed: (element: Element, spec: Record<string, unknown>, options: Record<string, unknown>) => Promise<any>, element: Element, spec: Record<string, unknown>, options: Record<string, unknown>, width: number): Promise<any>;
-export function textTooltip(): (handler: unknown, event: MouseEvent | null, item: unknown, value: unknown) => void;
+export function textTooltip(owner?: Element | null): (handler: unknown, event: MouseEvent | null, item: unknown, value: unknown) => void;
 export function defineElement(name?: string): boolean;
 /** Opens closed .fw-embed__details before printing and closes them afterward. */
 export function expandDetailsForPrint(): void;
