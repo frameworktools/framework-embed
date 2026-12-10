@@ -311,14 +311,74 @@ final class Framework_Embed_Plugin {
 	}
 
 	/**
-	 * Wraps rendered HTML in the element wptexturize skips. A block theme
-	 * runs wptexturize over the whole template after its blocks, outside any
-	 * content filter, so protect() cannot hold the figure back from it.
+	 * Wraps rendered HTML in the element wptexturize skips, with the text
+	 * convert_smilies would change encoded. A block theme runs wptexturize and
+	 * convert_smilies over the whole template after its blocks, outside any
+	 * content filter, so protect() cannot hold the figure back from them.
 	 *
 	 * @param string $html Rendered HTML.
 	 */
 	public function raw( string $html ): string {
-		return '' === $html ? '' : '<' . self::RAW_TAG . '>' . $html . '</' . self::RAW_TAG . '>';
+		return '' === $html ? '' : '<' . self::RAW_TAG . '>' . $this->keep_smilies( $html ) . '</' . self::RAW_TAG . '>';
+	}
+
+	/**
+	 * Writes each run of text that convert_smilies would turn into a smiley
+	 * image as numeric character references, which it no longer matches and
+	 * which browsers show as the same characters. A block theme runs
+	 * convert_smilies over the whole template, and its list of skipped
+	 * elements cannot be filtered. This walks the HTML as convert_smilies does
+	 * (wp-includes/formatting.php) with the same pattern, so it changes
+	 * exactly the text convert_smilies would change, including smilies a site
+	 * adds with the smilies filter.
+	 *
+	 * @param string $html Rendered HTML.
+	 */
+	public function keep_smilies( string $html ): string {
+		global $wp_smiliessearch;
+
+		if ( ! get_option( 'use_smilies' ) || empty( $wp_smiliessearch ) ) {
+			return $html;
+		}
+		$parts = preg_split( '/(<[^>]*>)/U', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( false === $parts ) {
+			return $html;
+		}
+
+		$ignore = '';
+		foreach ( $parts as &$part ) {
+			if ( '' === $ignore && preg_match( '/^<(code|pre|style|script|textarea)[^>]*>/', $part, $m ) ) {
+				$ignore = $m[1];
+			}
+			if ( '' === $ignore && '' !== $part && '<' !== $part[0] ) {
+				$part = (string) preg_replace_callback(
+					$wp_smiliessearch,
+					array( $this, 'encode_smiley' ),
+					$part
+				);
+			}
+			if ( '' !== $ignore && '</' . $ignore . '>' === $part ) {
+				$ignore = '';
+			}
+		}
+		unset( $part );
+
+		return implode( '', $parts );
+	}
+
+	/**
+	 * Writes a matched smiley as numeric character references.
+	 *
+	 * @param array $matches The match; [0] is the smiley's text.
+	 */
+	public function encode_smiley( $matches ): string {
+		$text = (string) $matches[0];
+		if ( function_exists( 'mb_encode_numericentity' ) ) {
+			return mb_encode_numericentity( $text, array( 0, 0x10ffff, 0, 0x10ffff ), 'UTF-8' );
+		}
+
+		// Without mbstring, encode the ASCII characters; every core smiley is ASCII.
+		return (string) preg_replace_callback( '/[\x00-\x7f]/', static fn ( $c ) => '&#' . ord( $c[0] ) . ';', $text );
 	}
 
 	/**

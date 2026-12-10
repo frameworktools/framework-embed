@@ -215,6 +215,37 @@ final class PluginTest extends TestCase
         $this->assertStringContainsString('<span class="fw-embed__title">Clips -- by year</span>', $template);
     }
 
+    public function test_block_theme_template_smilies_skip_the_figure(): void
+    {
+        $this->plugin->register();
+        WP::$options['use_smilies'] = '1';
+        $doc = json_decode((string) file_get_contents(self::FIXTURES . '/python-altair.json'), true);
+        $doc['title'] = 'Clips :) by year (n = 8)';
+        $figure = \Framework\Embed\Renderer::render($doc);
+
+        // A block theme renders its blocks, then runs wptexturize and convert_smilies over the whole template.
+        $html = $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => json_encode($doc)]);
+        $template = convert_smilies(wptexturize("<main><p>Before :) after.</p>\n{$html}\n</main>"));
+
+        $this->assertStringContainsString('<p>Before <img class="wp-smiley" alt=":)" /> after.</p>', $template);
+        $this->assertSame(1, substr_count($template, 'wp-smiley'));
+        // Only the text convert_smilies would match is encoded, so the figure reads the same.
+        $encoded = '<span class="fw-embed__title">Clips &#58;&#41; by year (n = &#56;&#41;</span>';
+        $this->assertStringContainsString($encoded, $template);
+        $this->assertSame(
+            '<div class="wp-block-framework-artifact"><framework-embed-raw>' . str_replace('<span class="fw-embed__title">Clips :) by year (n = 8)</span>', $encoded, $figure) . '</framework-embed-raw></div>',
+            $html
+        );
+    }
+
+    public function test_smilies_are_left_alone_when_the_site_turns_them_off(): void
+    {
+        $doc = json_decode((string) file_get_contents(self::FIXTURES . '/python-altair.json'), true);
+        $doc['title'] = 'Clips :) by year';
+
+        $this->assertSame('<div class="wp-block-framework-artifact"><framework-embed-raw>' . \Framework\Embed\Renderer::render($doc) . '</framework-embed-raw></div>', $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => json_encode($doc)]));
+    }
+
     public function test_removed_and_legacy_blocks(): void
     {
         $this->assertSame('<div class="wp-block-framework-artifact"><framework-embed-raw><p><a href="https://framework.pub/d/x">https://framework.pub/d/x</a></p></framework-embed-raw></div>', $this->plugin->render_block(['url' => 'https://framework.pub/d/x', 'document' => '', 'removed' => true]));

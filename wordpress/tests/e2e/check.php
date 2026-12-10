@@ -185,17 +185,20 @@ foreach (['model' => 'https://framework.pub/d/minimal-model', 'image' => 'https:
     $stored[$slug] = $result;
     check("stored {$slug}: post created through REST", $status === 201, json_encode($created));
 }
-// Artifact text with a shortcode and a double hyphen, in the title and in the chart data.
+// Artifact text with a shortcode, a double hyphen, and a smiley, in the title and in the chart data.
 $filtered = json_decode((string) file_get_contents("{$fixtures}/python-altair.json"), true);
-$filtered['title'] = 'Clips [gallery] -- by year';
+$filtered['title'] = 'Clips [gallery] -- by year :)';
 $filtered['spec']['data']['values'][0]['a'] = '[gallery] -- "x"';
-rest('/wp/v2/posts', ['title' => 'stored-filters', 'slug' => 'stored-filters', 'status' => 'publish', 'content' => block(['url' => 'https://framework.pub/d/python-altair', 'document' => json_encode($filtered)])], $status);
+rest('/wp/v2/posts', ['title' => 'stored-filters', 'slug' => 'stored-filters', 'status' => 'publish', 'content' => '<!-- wp:paragraph --><p>Site :) smiley.</p><!-- /wp:paragraph -->' . block(['url' => 'https://framework.pub/d/python-altair', 'document' => json_encode($filtered)])], $status);
 check('stored filters: post created through REST', $status === 201);
 $views = requests();
 $filteredPost = post('stored-filters');
 preg_match('#<script type="application/json">.*?</script>#s', Framework\Embed\Renderer::render($filtered), $chartJson);
-// Playground's default theme is a block theme, which texturizes the whole template after its blocks.
-check('stored: shortcodes and dashes in artifact text and chart data stay text', str_contains($filteredPost, $chartJson[0]) && str_contains($filteredPost, '<span class="fw-embed__title">Clips [gallery] -- by year</span>'), substr($filteredPost, (int) strpos($filteredPost, '<figure'), 600));
+// Playground's default theme is a block theme, which texturizes the whole template and converts its smilies after its blocks.
+check('stored: shortcodes, dashes, and smilies in artifact text and chart data stay text', str_contains($filteredPost, $chartJson[0]) && str_contains($filteredPost, '<span class="fw-embed__title">Clips [gallery] -- by year &#58;&#41;</span>'), substr($filteredPost, (int) strpos($filteredPost, '<figure'), 600));
+$filteredFigure = substr($filteredPost, (int) strpos($filteredPost, '<framework-embed-raw>'), (int) strpos($filteredPost, '</framework-embed-raw>') - (int) strpos($filteredPost, '<framework-embed-raw>'));
+// Core turns :) into an emoji, and its image smilies into <img class="wp-smiley">.
+check('stored: smilies stay on outside the figure and off inside it', str_contains($filteredPost, ">Site \u{1F642} smiley.</p>") && str_contains($filteredFigure, '<figure') && ! str_contains($filteredFigure, "\u{1F642}") && ! str_contains($filteredFigure, 'wp-smiley'), substr($filteredPost, (int) strpos($filteredPost, 'Site '), 300));
 check('stored model: renders the fixture HTML exactly', str_contains(post('stored-model'), fixture('minimal-model')));
 $image = post('stored-image');
 check('stored image: renders exactly, <img> points at the stored image URL', str_contains($image, fixture('r-ggplot')) && str_contains($image, 'src="https://framework.pub/api/embed/v1/artifacts/rggplot000000000/versions/1/image"'));

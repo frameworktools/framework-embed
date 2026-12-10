@@ -102,6 +102,52 @@ function wptexturize($text)
 
     return implode('', $parts);
 }
+/**
+ * smilies_init's pattern (wp-includes/functions.php) for a few of core's smilies: a smiley
+ * between whitespace or the ends of a text run.
+ */
+$GLOBALS['wp_smiliessearch'] = (static function (): string {
+    $smilies = [':mrgreen:', ':-)', '8-)', ':)', '8)', ':?', ';)'];
+    rsort($smilies);
+    $spaces = '[\r\n\t ]|\xC2\xA0|&nbsp;';
+    $byFirst = [];
+    foreach ($smilies as $smiley) {
+        $byFirst[$smiley[0]][] = preg_quote(substr($smiley, 1), '/');
+    }
+    $groups = [];
+    foreach ($byFirst as $first => $rests) {
+        $groups[] = '(?<=' . $spaces . '|^)' . preg_quote((string) $first, '/') . '(?:' . implode('|', $rests) . ')(?=' . $spaces . '|$)';
+    }
+
+    return '/' . implode('|', $groups) . '/m';
+})();
+/**
+ * convert_smilies (wp-includes/formatting.php): text outside tags and outside its fixed
+ * list of elements becomes smiley images (or emoji, in core).
+ */
+function convert_smilies($text)
+{
+    global $wp_smiliessearch;
+    if (! get_option('use_smilies') || empty($wp_smiliessearch)) {
+        return $text;
+    }
+    $output = '';
+    $ignore = '';
+    foreach (preg_split('/(<[^>]*>)/U', $text, -1, PREG_SPLIT_DELIM_CAPTURE) as $content) {
+        if ($ignore === '' && preg_match('/^<(code|pre|style|script|textarea)[^>]*>/', $content, $m)) {
+            $ignore = $m[1];
+        }
+        if ($ignore === '' && strlen($content) > 0 && $content[0] !== '<') {
+            $content = preg_replace_callback($wp_smiliessearch, fn ($m) => '<img class="wp-smiley" alt="' . trim($m[0]) . '" />', $content);
+        }
+        if ($ignore !== '' && $content === '</' . $ignore . '>') {
+            $ignore = '';
+        }
+        $output .= $content;
+    }
+
+    return $output;
+}
 function wp_schedule_single_event($time, $hook, $args = []) { WP::$scheduled[] = [$hook, $args]; return true; }
 
 require dirname(__DIR__, 3) . '/testing/FixtureServer.php';
