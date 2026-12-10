@@ -4,7 +4,7 @@ Tags: statistics, regression, embed, tables, charts
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.14.1
+Stable tag: 0.14.2
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -94,6 +94,9 @@ Yes. Override custom properties such as `--fw-embed-font`, `--fw-embed-mono`, `-
 A bare host name such as `framework.example.org` allows HTTPS on the default port. An origin such as `http://localhost:8000` allows that exact scheme, host, and port. IP addresses and URL paths are rejected.
 
 == Changelog ==
+
+= 0.14.2 =
+* Block themes no longer turn smilies such as `:)` and `8)` in artifact text into emoji or images. Smilies elsewhere on the site still convert.
 
 = 0.14.1 =
 * Block themes no longer turn `--` and quotes in artifact text into dashes and curly quotes, and shortcodes in artifact text and chart data stay text.
