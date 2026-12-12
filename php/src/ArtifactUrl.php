@@ -21,6 +21,16 @@ final class ArtifactUrl
         public readonly ?int $version = null,
     ) {}
 
+    /** Remove only the matched version suffix, preserving the display option. */
+    public function newestUrl(): string
+    {
+        if ($this->version === null) {
+            return $this->url;
+        }
+
+        return preg_replace('#/versions/[0-9]+/?(?=\?|$)#', '', $this->url);
+    }
+
     /** The embed API URL that answers for this artifact URL. */
     public function requestUrl(): string
     {

@@ -7,5 +7,5 @@
 
 return array(
 	'dependencies' => array( 'framework-embed', 'wp-api-fetch', 'wp-block-editor', 'wp-blocks', 'wp-components', 'wp-element', 'wp-i18n' ),
-	'version'      => '0.14.2',
+	'version'      => substr( md5_file( __DIR__ . '/index.js' ), 0, 12 ),
 );

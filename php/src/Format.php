@@ -39,11 +39,33 @@ final class Format
     private static function decompose(float $x): array
     {
         $x = abs($x);
+        if ($x === 0.0) {
+            return ['0', 0];
+        }
+        // PHP's shortest-round-trip conversion also handles the asymmetric
+        // rounding interval at powers of two. Never change the host's ini settings.
+        if (ini_get('serialize_precision') === '-1') {
+            [$mantissa, $exponent] = array_pad(explode('e', json_encode($x, JSON_THROW_ON_ERROR)), 2, '0');
+            $raw = str_replace('.', '', $mantissa);
+            $point = strpos($mantissa, '.') ?: strlen($mantissa);
+            $leading = strspn($raw, '0');
+
+            return [trim($raw, '0') ?: '0', (int) $exponent + $point - $leading - 1];
+        }
         for ($precision = 0; $precision <= 16; $precision++) {
             // %e follows LC_NUMERIC, so normalize the decimal separator.
             $candidate = preg_replace('/[^0-9e+\-]/', '.', sprintf('%.' . $precision . 'e', $x));
             if ((float) $candidate === $x) {
                 break;
+            }
+            // At a binary boundary the next higher decimal can round back to x
+            // even when the nearest decimal rounds to its predecessor.
+            if ((float) $candidate < $x) {
+                [$mantissa, $exponent] = explode('e', $candidate);
+                $next = self::increment(str_replace('.', '', $mantissa));
+                if ((float) ($next . 'e' . ((int) $exponent - $precision)) === $x) {
+                    return [rtrim($next, '0'), (int) $exponent - $precision + strlen($next) - 1];
+                }
             }
         }
         [$mantissa, $exponent] = explode('e', $candidate);

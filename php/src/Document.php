@@ -19,7 +19,9 @@ final class Document
     {
         try {
             $doc = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-            if (! is_array($doc) || array_is_list($doc) || ($doc['schema'] ?? null) !== self::SCHEMA) {
+            if (! is_array($doc) || array_is_list($doc) || ($doc['schema'] ?? null) !== self::SCHEMA
+                || ! is_string($doc['kind'] ?? null) || trim($doc['kind']) === ''
+                || ! is_string($doc['url'] ?? null) || trim($doc['url']) === '') {
                 return null;
             }
             if (is_array($doc['spec'] ?? null)) {

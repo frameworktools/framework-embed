@@ -6,6 +6,8 @@ namespace Drupal\Tests\framework_embed\Kernel;
 
 use Drupal\Core\Render\RenderContext;
 use Drupal\entity_test\Entity\EntityTest;
+use Drupal\entity_test\Entity\EntityTestMul;
+use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\filter\Entity\FilterFormat;
@@ -34,6 +36,7 @@ final class FrameworkEmbedKernelTest extends KernelTestBase {
    */
   protected static $modules = [
     'system',
+    'language',
     'user',
     'filter',
     'field',
@@ -264,6 +267,7 @@ final class FrameworkEmbedKernelTest extends KernelTestBase {
     $this->assertStringContainsString($this->fixture('r-glm-logit'), $html);
     $this->assertStringContainsString($this->fixture('r-ggplot'), $html);
     $this->assertStringContainsString('src="https://framework.pub/api/embed/v1/artifacts/rggplot000000000/versions/1/image"', $html, 'Images point at the stored image URL.');
+    $this->assertContains('framework_embed/chart', $build['#attached']['library']);
     $this->assertSame(0, $this->requests(), 'Stored copies never fetch.');
     $this->assertSame(0, $this->container->get('queue')->get(Embedder::QUEUE)->numberOfItems());
   }
@@ -299,6 +303,53 @@ final class FrameworkEmbedKernelTest extends KernelTestBase {
 
     $this->assertSame(['checked' => 0, 'removed' => 0], $this->container->get('framework_embed.takedown')->run());
     $this->assertSame(0, $this->requests());
+  }
+
+  public function testTakedownPreservesEditsDuringFetch(): void {
+    $this->createArtifactField();
+    $entity = EntityTest::create(['field_artifact' => [$this->stored('minimal-model'), $this->stored('minimal-model')]]);
+    $entity->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('entity_test');
+    $this->container->get('state')->set('framework_embed_test.gone', ['minimal-model']);
+    $this->container->get('framework_embed.fetcher')->onRequest = function () use ($storage, $entity) {
+      $edited = $storage->loadUnchanged($entity->id());
+      $edited->set('name', 'Concurrent edit');
+      $edited->get('field_artifact')[1]->setValue($this->stored('r-lmer'));
+      $edited->save();
+    };
+
+    $this->assertSame(['checked' => 1, 'removed' => 1], $this->container->get('framework_embed.takedown')->run());
+    $saved = $storage->loadUnchanged($entity->id());
+    $this->assertSame('Concurrent edit', $saved->get('name')->value);
+    $this->assertNull($saved->get('field_artifact')[0]->document());
+    $this->assertSame($this->stored('r-lmer')['embed_url'], $saved->get('field_artifact')[1]->embed_url);
+  }
+
+  public function testTranslationTakedown(): void {
+    $this->installConfig(['language']);
+    $this->installEntitySchema('entity_test_mul');
+    ConfigurableLanguage::createFromLangcode('fr')->save();
+    $field = ['field_name' => 'field_artifact', 'entity_type' => 'entity_test_mul'];
+    FieldStorageConfig::create($field + ['type' => 'framework_artifact'])->save();
+    FieldConfig::create($field + ['bundle' => 'entity_test_mul', 'translatable' => TRUE])->save();
+    $entity = EntityTestMul::create(['langcode' => 'en', 'field_artifact' => [$this->stored('r-lmer')]]);
+    $entity->addTranslation('fr', ['field_artifact' => [$this->stored('minimal-model')]]);
+    $entity->save();
+    $this->container->get('state')->set('framework_embed_test.gone', ['minimal-model']);
+
+    $this->assertSame(['checked' => 2, 'removed' => 1], $this->container->get('framework_embed.takedown')->run());
+    $saved = EntityTestMul::load($entity->id());
+    $this->assertNull($saved->getTranslation('fr')->get('field_artifact')[0]->document());
+    $this->assertNotNull($saved->get('field_artifact')[0]->document());
+  }
+
+  public function testCronSkipsCompletedWork(): void {
+    $this->container->get('state')->set('framework_embed_test.gone', ['minimal-model']);
+    $this->filtered('<p>https://framework.pub/d/minimal-model</p><p>https://framework.pub/d/minimal-test</p>');
+    $this->afterResponse();
+    $this->expire('https://framework.pub/d/minimal-test');
+    $this->container->get('cron')->run();
+    $this->assertSame(2, $this->requests());
   }
 
   public function testNewestUrl(): void {

@@ -134,6 +134,32 @@ final class StoredTest extends TestCase
         $this->assertNotNull(Entry::find($kept->id())->get('artifact')['document']);
     }
 
+    public function test_takedown_preserves_a_concurrent_edit_and_replacement(): void
+    {
+        $first = $this->save(null, 'https://framework.pub/d/minimal-model');
+        $second = $this->save(null, 'https://framework.pub/d/minimal-model');
+        $replacement = $this->save(null, 'https://framework.pub/d/r-ggplot')->get('artifact');
+        $this->app->forgetScopedInstances();
+        $this->app->instance('framework-embed.fetcher', function (string $url) use ($first, $second, $replacement) {
+            if (! str_contains($url, '/minimalmodel0000/')) {
+                return new \Framework\Embed\Http\Response(200, [], $replacement['document']);
+            }
+            // An independent editor changed the file, bypassing this process's cache.
+            $path = $first->initialPath();
+            $contents = file_get_contents($path);
+            $this->assertStringContainsString('title: Test', $contents);
+            file_put_contents($path, str_replace('title: Test', 'title: Edited', $contents));
+            $second->set('artifact', $replacement)->save();
+
+            return new \Framework\Embed\Http\Response(410);
+        });
+
+        $this->artisan('framework-embed:takedown')->assertSuccessful();
+        $this->assertSame('Edited', Entry::find($first->id())->get('title'));
+        $this->assertTrue(Entry::find($first->id())->get('artifact')['removed']);
+        $this->assertSame($replacement, Entry::find($second->id())->get('artifact'));
+    }
+
     public function test_takedown_can_be_switched_off(): void
     {
         $this->save(null, 'https://framework.pub/d/minimal-model');

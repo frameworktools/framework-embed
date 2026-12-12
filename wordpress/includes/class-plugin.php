@@ -280,16 +280,13 @@ final class Framework_Embed_Plugin {
 	}
 
 	/**
-	 * Enqueues the stylesheet, and the script when the figure holds a chart,
-	 * variable tips, a code snippet, a long tree, or light and dark copies (the script draws
-	 * charts, opens tips on hover beside their term, shows a snippet's copy and output buttons,
-	 * clips long trees, and shows the dark copy on a dark page).
+	 * Enqueues styles and any browser enhancements required by the figure.
 	 *
 	 * @param string $html Rendered figure.
 	 */
 	public function enqueue( string $html ): void {
 		wp_enqueue_style( 'framework-embed' );
-		if ( str_contains( $html, 'data-fw-embed-chart' ) || str_contains( $html, 'fw-embed__term' ) || str_contains( $html, 'fw-embed__snippet' ) || str_contains( $html, 'data-fw-embed-clip' ) || str_contains( $html, 'data-fw-embed-themed' ) ) {
+		if ( Assets::needsScript( $html ) ) {
 			wp_enqueue_script( 'framework-embed' );
 		}
 	}

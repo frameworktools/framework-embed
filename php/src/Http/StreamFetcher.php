@@ -35,9 +35,11 @@ final class StreamFetcher
             CURLOPT_USERAGENT => $this->userAgent,
             CURLOPT_ENCODING => '',
             CURLOPT_HEADERFUNCTION => function ($handle, string $line) use (&$headers): int {
-                if (str_contains($line, ':')) {
+                if (str_starts_with($line, 'HTTP/')) {
+                    $headers = [];
+                } elseif (str_contains($line, ':')) {
                     [$name, $value] = explode(':', $line, 2);
-                    $headers[strtolower(trim($name))] = trim($value);
+                    $headers[strtolower(trim($name))][] = trim($value);
                 }
 
                 return strlen($line);
@@ -97,7 +99,7 @@ final class StreamFetcher
                 $headers = [];
             } elseif (str_contains($line, ':')) {
                 [$name, $value] = explode(':', $line, 2);
-                $headers[strtolower(trim($name))] = trim($value);
+                $headers[strtolower(trim($name))][] = trim($value);
             }
         }
 

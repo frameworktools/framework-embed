@@ -74,6 +74,20 @@ add_action(
 				echo count( $rows );
 				break;
 			case 'takedown':
+				// Simulate an editor saving an unrelated paragraph during the request.
+				add_filter(
+					'framework_embed_fetcher',
+					static function ( $fetch ) {
+						return static function ( $url ) use ( $fetch ) {
+							if ( str_contains( $url, '/minimalmodel0000/versions/' ) ) {
+								$post = get_page_by_path( 'stored-model', OBJECT, 'post' );
+								wp_update_post( array( 'ID' => $post->ID, 'post_content' => wp_slash( $post->post_content . '<p>Concurrent edit</p>' ) ) );
+							}
+							return $fetch( $url );
+						};
+					},
+					20
+				);
 				echo wp_json_encode( Framework_Embed_Stored::takedown() );
 				break;
 		}

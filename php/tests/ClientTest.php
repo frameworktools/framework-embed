@@ -9,6 +9,8 @@ use Framework\Embed\Assets;
 use Framework\Embed\Client;
 use Framework\Embed\EmbedException;
 use Framework\Embed\Http\Response;
+use Framework\Embed\Psr16Cache;
+use Framework\Embed\Document;
 use PHPUnit\Framework\TestCase;
 
 final class ClientTest extends TestCase
@@ -95,6 +97,59 @@ final class ClientTest extends TestCase
         $this->assertCount(3, $this->requests);
     }
 
+    public function test_default_cache_keys_are_portable(): void
+    {
+        $store = new class {
+            public array $values = [];
+
+            public function get(string $key): ?string
+            {
+                TestCase::assertMatchesRegularExpression('/^[A-Za-z0-9_.]{1,64}$/D', $key);
+                return $this->values[$key] ?? null;
+            }
+
+            public function set(string $key, string $value, int $ttl): void
+            {
+                $this->values[$key] = $value;
+            }
+
+            public function delete(string $key): void
+            {
+                unset($this->values[$key]);
+            }
+        };
+        $client = new Client(fetcher: $this->fetcher([
+            new Response(200, ['cache-control' => 'max-age=60'], self::glm()),
+            new Response(410),
+        ]), cache: new Psr16Cache($store));
+        $url = 'https://framework.pub/d/abc';
+        $this->assertNotNull($client->resolve($url));
+        $this->assertNotNull($client->resolve($url));
+        $this->assertCount(1, $this->requests);
+        $store->values[array_key_first($store->values)] = '{"schema":"framework.embed/v1"}';
+        $this->assertNull($client->resolve($url));
+        $this->assertSame([], $store->values);
+    }
+
+    public function test_all_cache_control_lines_are_observed(): void
+    {
+        foreach (['no-store', 'no-cache', 'private'] as $directive) {
+            foreach ([[$directive, 'max-age=300'], ['max-age=300', $directive]] as [$a, $b]) {
+                $this->assertSame(0, Client::ttl(new Response(200, ['Cache-Control' => $a, 'cache-control' => [$b]])));
+                $this->assertSame(0, Client::ttl(new Response(200, ['Cache-Control' => [$a, $b]])));
+            }
+        }
+    }
+
+    public function test_envelope_is_required_but_future_kinds_are_allowed(): void
+    {
+        $doc = ['schema' => Document::SCHEMA, 'kind' => 'future', 'url' => 'https://framework.pub/d/abc'];
+        $this->assertSame($doc, Document::decode(json_encode($doc)));
+        foreach (array_keys($doc) as $field) {
+            $this->assertNull(Document::decode(json_encode(array_diff_key($doc, [$field => true]))));
+        }
+    }
+
     public function test_caps_the_ttl(): void
     {
         $this->assertSame(3600, Client::ttl(new Response(200, ['cache-control' => 'public, max-age=3600'])));
@@ -114,7 +169,7 @@ final class ClientTest extends TestCase
         $this->assertNotNull($client->resolve('https://framework.pub/d/abc'));
         $now += 61;
         $this->assertNull($client->resolve('https://framework.pub/d/abc'));
-        $this->assertNull($cache->get('framework-embed:' . sha1('https://framework.pub/api/embed/v1/resolve?url=https%3A%2F%2Fframework.pub%2Fd%2Fabc')));
+        $this->assertNull($cache->get('framework_embed_' . sha1('https://framework.pub/api/embed/v1/resolve?url=https%3A%2F%2Fframework.pub%2Fd%2Fabc')));
         $this->assertNull($client->resolve('https://framework.pub/d/abc'));
     }
 

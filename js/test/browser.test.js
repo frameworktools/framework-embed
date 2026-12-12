@@ -339,3 +339,82 @@ describe('figures with light and dark copies', () => {
         expect(html).toContain('<source srcset="https://framework.pub/d.svg" media="not all"><img class="fw-embed__img fw-embed__img--vector" src="https://framework.pub/l.svg"');
     });
 });
+
+describe('replacing artifacts', () => {
+    const success = (name) => ({ ok: true, status: 200, json: async () => load(name) });
+
+    async function first(fetch) {
+        vi.stubGlobal('fetch', fetch);
+        defineElement();
+        const element = document.createElement('framework-artifact');
+        element.textContent = 'Original fallback';
+        element.setAttribute('src', 'https://framework.pub/d/first');
+        document.body.append(element);
+        await vi.waitFor(() => expect(element.dataset.fwEmbedState).toBe('ready'));
+        return element;
+    }
+
+    it.each([[410, 'gone'], [500, 'error']])('restores fallback on %i', async (status, expected) => {
+        const element = await first(vi.fn().mockResolvedValueOnce(success('minimal-model')).mockResolvedValue({ status }));
+        element.setAttribute('src', 'https://framework.pub/d/second');
+        expect(element.textContent).toBe('Original fallback');
+        await vi.waitFor(() => expect(element.dataset.fwEmbedState).toBe(expected));
+        expect(element.textContent).toBe('Original fallback');
+    });
+
+    it('loads a new detached source and clears the figure when src is removed', async () => {
+        const fetch = vi.fn().mockResolvedValueOnce(success('minimal-model')).mockResolvedValue(success('r-ggplot'));
+        const element = await first(fetch);
+        element.remove();
+        element.setAttribute('src', 'https://framework.pub/d/second');
+        document.body.append(element);
+        await vi.waitFor(() => expect(element.querySelector('img')).not.toBeNull());
+        expect(fetch).toHaveBeenCalledTimes(2);
+        element.removeAttribute('src');
+        expect(element.textContent).toBe('Original fallback');
+        expect(element.dataset.fwEmbedState).toBeUndefined();
+    });
+
+    it('ignores a late result even if the transport ignores cancellation', async () => {
+        let finish;
+        const fetch = vi.fn().mockResolvedValueOnce(success('minimal-model'))
+            .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+            .mockResolvedValue({ status: 404 });
+        const element = await first(fetch);
+        element.setAttribute('src', 'https://framework.pub/d/second');
+        element.setAttribute('src', 'https://framework.pub/d/third');
+        await vi.waitFor(() => expect(element.dataset.fwEmbedState).toBe('gone'));
+        finish(success('r-ggplot'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(element.textContent).toBe('Original fallback');
+    });
+
+    it('finalizes once on replacement and permanent removal, but not a move', async () => {
+        const finalize = vi.fn();
+        configure({ vegaEmbed: async () => ({ finalize }) });
+        const host = document.createElement('div');
+        document.body.append(host);
+        for (let i = 0; i < 2; ++i) {
+            mount(host, load('python-altair'), { lazy: false });
+            await vi.waitFor(() => expect(host.querySelector('[data-fw-embed-chart-state="ready"]')).not.toBeNull());
+            document.body.append(host);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            expect(finalize).toHaveBeenCalledTimes(i);
+        }
+        host.remove();
+        await vi.waitFor(() => expect(finalize).toHaveBeenCalledTimes(2));
+    });
+
+    it('retires a pending chart even if the view resolves after replacement', async () => {
+        let finish;
+        const finalize = vi.fn();
+        configure({ vegaEmbed: () => new Promise((resolve) => { finish = resolve; }) });
+        const host = document.createElement('div');
+        mount(host, load('python-altair'), { lazy: false });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        mount(host, load('minimal-model'));
+        finish({ finalize });
+        await vi.waitFor(() => expect(finalize).toHaveBeenCalledTimes(1));
+        expect(host.querySelector('.fw-embed__chart-view')).toBeNull();
+    });
+});

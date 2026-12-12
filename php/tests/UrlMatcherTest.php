@@ -80,6 +80,28 @@ final class UrlMatcherTest extends TestCase
         }
     }
 
+    public function test_newest_preserves_display_options(): void
+    {
+        $matcher = new UrlMatcher();
+        foreach (['/api/embed/v1/artifacts/a', '/d/a', '/@ada/p/s', '/go/abcd'] as $path) {
+            $base = 'https://framework.pub' . $path;
+            $version = $path === '/go/abcd' ? '' : '/versions/2';
+            $this->assertSame($base . '?output=none', $matcher->match($base . $version . '?output=none&other=1')?->newestUrl());
+        }
+    }
+
+    public function test_pins_must_identify_the_stored_version(): void
+    {
+        $matcher = new UrlMatcher();
+        $base = 'https://framework.pub/api/embed/v1/artifacts/a';
+        $doc = ['key' => 'a', 'version' => 2];
+        foreach ([$base, $base . '/versions/1', 'https://framework.pub/d/a/versions/2', 'https://other.test/api/embed/v1/artifacts/a/versions/2'] as $url) {
+            $this->assertNull($matcher->pinnedUrl($doc + ['embed_url' => $url]));
+        }
+        $pin = $base . '/versions/2?output=none';
+        $this->assertSame($pin, $matcher->pinnedUrl($doc + ['embed_url' => $pin]));
+    }
+
     public function test_request_urls(): void
     {
         $matcher = new UrlMatcher();

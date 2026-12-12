@@ -111,19 +111,7 @@ final class Framework_Embed_Stored {
 	 * @param string $url Artifact URL or embed API URL, with or without a version.
 	 */
 	public static function newest_url( string $url ): ?string {
-		$match = Framework_Embed_Plugin::instance()->matcher()->match( $url );
-		if ( null === $match ) {
-			return null;
-		}
-		if ( 'path' === $match->type ) {
-			return $match->origin . '/@' . $match->handle . '/' . $match->project . '/' . $match->slug;
-		}
-		// A short link always opens the newest version.
-		if ( 'go' === $match->type ) {
-			return $match->url;
-		}
-
-		return $match->origin . ( 'embed' === $match->type ? '/api/embed/v1/artifacts/' : '/d/' ) . $match->key;
+		return Framework_Embed_Plugin::instance()->matcher()->match( $url )?->newestUrl();
 	}
 
 	/**
@@ -149,10 +137,10 @@ final class Framework_Embed_Stored {
 			return new WP_Error( 'framework_embed_not_found', __( 'This Framework artifact is private, password-protected, or deleted.', 'framework-embed' ), array( 'status' => 404 ) );
 		}
 
-		// Pin the version URL. Accept it only on an allowed host.
-		$embed_url = isset( $doc['embed_url'] ) && is_string( $doc['embed_url'] ) ? $doc['embed_url'] : '';
-		$pinned    = $plugin->matcher()->match( $embed_url );
-		$embed_url = null !== $pinned && 'embed' === $pinned->type ? $embed_url : '';
+		$embed_url = $plugin->matcher()->pinnedUrl( $doc );
+		if ( null === $embed_url ) {
+			return new WP_Error( 'framework_embed_invalid_pin', __( 'The server did not return a valid version URL. The stored copy was not changed.', 'framework-embed' ), array( 'status' => 502 ) );
+		}
 		// As in render_json(): a document the renderer cannot handle gets no preview, not a fatal error.
 		try {
 			$html = Renderer::render( $doc );
@@ -218,10 +206,22 @@ final class Framework_Embed_Stored {
 			if ( ! $post ) {
 				continue;
 			}
-			$changed = false;
-			$blocks  = self::check_blocks( parse_blocks( $post->post_content ), $verdicts, $counts, $changed );
-			if ( $changed ) {
-				self::save_content( (int) $id, serialize_blocks( $blocks ) );
+			// Retry against current content if an editor saved during the fetch.
+			for ( $attempt = 0; $attempt < 3; ++$attempt ) {
+				$removed = 0;
+				$blocks  = self::check_blocks( parse_blocks( $post->post_content ), $verdicts, $counts, $removed );
+				if ( ! $removed ) {
+					break;
+				}
+				if ( self::save_content( $post, serialize_blocks( $blocks ) ) ) {
+					$counts['removed'] += $removed;
+					break;
+				}
+				clean_post_cache( $post );
+				$post = get_post( (int) $id );
+				if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+					break;
+				}
 			}
 		}
 
@@ -234,13 +234,13 @@ final class Framework_Embed_Stored {
 	 * @param array $blocks   Parsed blocks.
 	 * @param array $verdicts Per-URL results for this run.
 	 * @param array $counts   Running counts.
-	 * @param bool  $changed  Set when a block was changed.
+	 * @param int   $removed  Number of removals in this attempt.
 	 */
-	private static function check_blocks( array $blocks, array &$verdicts, array &$counts, bool &$changed ): array {
+	private static function check_blocks( array $blocks, array &$verdicts, array &$counts, int &$removed ): array {
 		$plugin = Framework_Embed_Plugin::instance();
 		foreach ( $blocks as $i => $block ) {
 			if ( ! empty( $block['innerBlocks'] ) ) {
-				$blocks[ $i ]['innerBlocks'] = self::check_blocks( $block['innerBlocks'], $verdicts, $counts, $changed );
+				$blocks[ $i ]['innerBlocks'] = self::check_blocks( $block['innerBlocks'], $verdicts, $counts, $removed );
 			}
 			$attrs = $block['attrs'] ?? array();
 			if ( 'framework/artifact' !== ( $block['blockName'] ?? '' ) || empty( $attrs['document'] ) ) {
@@ -261,8 +261,7 @@ final class Framework_Embed_Stored {
 			if ( 'gone' === $verdicts[ $target ] ) {
 				$blocks[ $i ]['attrs']['document'] = '';
 				$blocks[ $i ]['attrs']['removed']  = true;
-				++$counts['removed'];
-				$changed = true;
+				++$removed;
 			}
 		}
 
@@ -270,25 +269,32 @@ final class Framework_Embed_Stored {
 	}
 
 	/**
-	 * Saves rewritten content without kses, which would otherwise filter the
-	 * whole post as if the cron user wrote it.
+	 * Compare the exact bytes so even a case-only edit wins on a case-insensitive
+	 * database. wp_update_post() cannot condition its write on the old content.
 	 *
-	 * @param int    $id      Post ID.
-	 * @param string $content New post content.
+	 * @param WP_Post $post    Snapshot used to compute the rewrite.
+	 * @param string  $content Rewritten blocks.
 	 */
-	private static function save_content( int $id, string $content ): void {
-		$kses = false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' );
-		if ( $kses ) {
-			kses_remove_filters();
-		}
-		wp_update_post(
-			array(
-				'ID'           => $id,
-				'post_content' => wp_slash( $content ),
+	private static function save_content( WP_Post $post, string $content ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$written = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->posts} SET post_content = %s, post_modified = %s, post_modified_gmt = %s WHERE ID = %d AND post_status = %s AND HEX(post_content) = HEX(%s)",
+				$content,
+				current_time( 'mysql' ),
+				current_time( 'mysql', true ),
+				$post->ID,
+				$post->post_status,
+				$post->post_content
 			)
 		);
-		if ( $kses ) {
-			kses_init_filters();
+		if ( 1 !== $written ) {
+			return false;
 		}
+		clean_post_cache( $post );
+		wp_after_insert_post( $post->ID, true, $post );
+
+		return true;
 	}
 }

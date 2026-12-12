@@ -37,6 +37,11 @@ export class EmbedError extends Error {
     }
 }
 
+function isDocument(doc) {
+    return doc?.schema === 'framework.embed/v1' && typeof doc.kind === 'string' && doc.kind.trim() !== ''
+        && typeof doc.url === 'string' && doc.url.trim() !== '';
+}
+
 // The embed document for an artifact URL, or null when the server says it is gone (404 or 410).
 export async function fetchEmbed(url, options = {}) {
     const hosts = options.hosts ?? config.hosts;
@@ -50,13 +55,15 @@ export async function fetchEmbed(url, options = {}) {
     if (response.status === 404 || response.status === 410) return null;
     if (!response.ok) throw new EmbedError('http', `The embed request failed with status ${response.status}.`);
     const doc = await response.json();
-    if (doc === null || typeof doc !== 'object' || doc.schema !== 'framework.embed/v1') throw new EmbedError('invalid', 'The response is not a framework.embed/v1 document.');
+    if (!isDocument(doc)) throw new EmbedError('invalid', 'The response is not a framework.embed/v1 document.');
     return doc;
 }
 
 // Render a document into an element and draw any chart in it.
 export function mount(element, doc, options = {}) {
-    element.innerHTML = render(doc);
+    const html = render(doc);
+    teardown(element);
+    element.innerHTML = html;
     enhanceCharts(element, options);
     enhanceTips(element);
     enhanceCopy(element);
@@ -392,7 +399,7 @@ function tooltipText(value) {
 }
 
 // One tooltip element per chart container, reused across redraws.
-const tooltips = new Map();
+const tooltips = new WeakMap();
 
 function removeTooltip(owner) {
     tooltips.get(owner)?.remove();
@@ -527,7 +534,8 @@ export function chartOptions(container, theme = chartTheme(container)) {
     };
 }
 
-const drawn = new Map();
+const drawn = new WeakMap();
+const waiting = new WeakMap();
 let themeObserver = null;
 let themeScheduled = false;
 
@@ -539,7 +547,7 @@ function themeKey(theme) {
 // An SVG figure with light and dark copies ships as <picture> whose dark source is off (media="not all"). The script
 // turns it on for screens when the page is dark, and a site's theme toggle switches it. Print keeps the light copy.
 
-const themedPictures = new Set();
+const themedPictures = new WeakSet();
 
 function applyPictureTheme(picture) {
     const source = picture.querySelector('source');
@@ -563,7 +571,7 @@ export function enhanceImages(root = document) {
 // Each figure gets data-fw-embed-theme="dark" or "light" from prefersDark(), and the stylesheet keys its dark colors
 // on it. Without this script, the stylesheet falls back to the page's markers and the operating system preference.
 
-const themedEmbeds = new Set();
+const themedEmbeds = new WeakSet();
 
 function applyEmbedTheme(figure) {
     const theme = prefersDark(figure) ? 'dark' : 'light';
@@ -584,17 +592,15 @@ export function enhanceThemes(root = document) {
 
 function recheckThemes() {
     themeScheduled = false;
-    for (const figure of themedEmbeds) {
-        if (!figure.isConnected) { themedEmbeds.delete(figure); continue; }
-        applyEmbedTheme(figure);
+    for (const figure of document.querySelectorAll('.fw-embed')) {
+        if (themedEmbeds.has(figure)) applyEmbedTheme(figure);
     }
-    for (const picture of themedPictures) {
-        if (!picture.isConnected) { themedPictures.delete(picture); continue; }
-        applyPictureTheme(picture);
+    for (const picture of document.querySelectorAll('picture[data-fw-embed-themed]')) {
+        if (themedPictures.has(picture)) applyPictureTheme(picture);
     }
-    for (const [container, state] of drawn) {
-        if (!container.isConnected) { state.result?.finalize?.(); drawn.delete(container); removeTooltip(container); continue; }
-        if (themeKey(chartTheme(container)) !== state.key) drawChart(container);
+    for (const container of document.querySelectorAll('[data-fw-embed-chart]')) {
+        const state = drawn.get(container);
+        if (state?.key && themeKey(chartTheme(container)) !== state.key) drawChart(container);
     }
 }
 
@@ -623,7 +629,7 @@ function resized(container) {
     const state = drawn.get(container);
     if (!container.isConnected || !state) { resizeObserver?.unobserve(container); return; }
     const view = container.querySelector('.fw-embed__chart-view');
-    if (state.width !== null && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
+    if (Number.isFinite(state.width) && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
 }
 
 function watchSize(container) {
@@ -637,42 +643,74 @@ function watchSize(container) {
     resizeObserver.observe(container);
 }
 
+// Release Vega listeners even when a host replaces markup without calling mount().
+function disposeChart(container) {
+    const state = drawn.get(container);
+    drawn.delete(container);
+    waiting.get(container)?.unobserve(container);
+    waiting.delete(container);
+    resizeObserver?.unobserve(container);
+    clearTimeout(resizeTimers.get(container));
+    resizeTimers.delete(container);
+    state?.result?.finalize?.();
+    removeTooltip(container);
+    container.querySelector('.fw-embed__chart-view')?.remove();
+    container.querySelector('.fw-embed__fallback')?.classList.remove('fw-embed__sr-only');
+    delete container.dataset.fwEmbedChartState;
+}
+
+function teardown(root) {
+    if (root.matches?.('[data-fw-embed-chart-state]')) disposeChart(root);
+    for (const chart of root.querySelectorAll('[data-fw-embed-chart-state]')) disposeChart(chart);
+}
+
+let removalObserver;
+function watchRemovals() {
+    if (removalObserver || typeof MutationObserver !== 'function') return;
+    removalObserver = new MutationObserver((records) => {
+        for (const record of records) {
+            for (const node of record.removedNodes) {
+                if (node.nodeType === 1 && !node.isConnected) teardown(node);
+            }
+        }
+    });
+    removalObserver.observe(document, { childList: true, subtree: true });
+}
+
 async function drawChart(container) {
     const previous = drawn.get(container);
-    const generation = (previous?.generation ?? 0) + 1;
-    drawn.set(container, { ...previous, generation });
+    const pending = { result: previous?.result };
+    drawn.set(container, pending);
     if (!previous) container.dataset.fwEmbedChartState = 'loading';
     try {
         const script = container.querySelector('script[type="application/json"]');
         const spec = chartSpec(JSON.parse(script?.textContent ?? 'null'));
         if (spec === null) throw new EmbedError('blocked', 'The chart has no usable inline specification.');
         const vegaEmbed = await loadVegaEmbed();
+        if (drawn.get(container) !== pending) return;
         const theme = chartTheme(container);
         // Attach before drawing so a container-width view can measure itself. A redraw keeps the old height.
         const old = container.querySelector('.fw-embed__chart-view');
         const view = document.createElement('div');
         view.className = 'fw-embed__chart-view';
         if (old) view.style.minHeight = `${old.offsetHeight}px`;
-        previous?.result?.finalize?.();
+        pending.result?.finalize?.();
+        pending.result = null;
         if (tooltips.has(container)) tooltips.get(container).hidden = true;
         old?.remove();
         container.prepend(view);
         const width = view.clientWidth;
         const result = await fitChart(vegaEmbed, view, themedSpec(spec, theme), chartOptions(container, theme), width);
         view.style.minHeight = '';
-        if (drawn.get(container)?.generation !== generation) { result?.finalize?.(); return; }
-        drawn.set(container, { generation, key: themeKey(theme), result, width: result?.fitted ? width : null });
+        if (drawn.get(container) !== pending) { result?.finalize?.(); return; }
+        drawn.set(container, { key: themeKey(theme), result, width: result?.fitted ? width : null });
         if (result?.fitted) watchSize(container);
         container.querySelector('.fw-embed__fallback')?.classList.add('fw-embed__sr-only');
         container.dataset.fwEmbedChartState = 'ready';
         watchThemes();
     } catch (error) {
-        if (drawn.get(container)?.generation !== generation) return;
-        drawn.delete(container);
-        removeTooltip(container);
-        resizeObserver?.unobserve(container);
-        container.querySelector('.fw-embed__chart-view')?.remove();
-        container.querySelector('.fw-embed__fallback')?.classList.remove('fw-embed__sr-only');
+        if (drawn.get(container) !== pending) return;
+        disposeChart(container);
         container.dataset.fwEmbedChartState = 'error';
     }
 }
@@ -681,6 +719,7 @@ async function drawChart(container) {
 export function enhanceCharts(root = document, options = {}) {
     const charts = [...root.querySelectorAll('[data-fw-embed-chart]:not([data-fw-embed-chart-state])')];
     if (charts.length === 0) return 0;
+    watchRemovals();
     const lazy = options.lazy !== false && typeof IntersectionObserver === 'function';
     if (!lazy) {
         charts.forEach(drawChart);
@@ -688,13 +727,15 @@ export function enhanceCharts(root = document, options = {}) {
     }
     const observer = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
+            if (!entry.isIntersecting || waiting.get(entry.target) !== observer) continue;
+            waiting.delete(entry.target);
             observer.unobserve(entry.target);
             drawChart(entry.target);
         }
     }, { rootMargin: '200px' });
     for (const chart of charts) {
         chart.dataset.fwEmbedChartState = 'waiting';
+        waiting.set(chart, observer);
         observer.observe(chart);
     }
     return charts.length;
@@ -710,7 +751,12 @@ export class FrameworkArtifactElement extends Base {
 
     connectedCallback() {
         this._connected = true;
-        if (this.getAttribute('data-fw-embed-state') === 'ready') return;
+        if (this.getAttribute('data-fw-embed-state') === 'ready' && this._source === this.getAttribute('src')) {
+            enhanceCharts(this);
+            enhanceImages(this);
+            enhanceThemes(this);
+            return;
+        }
         // Parsed before its children, as when this script runs in <head> without defer: a stored
         // document may still be on its way, so wait for the rest of the page before fetching src.
         if (document.readyState === 'loading' && !this.storedDocument()) {
@@ -728,11 +774,30 @@ export class FrameworkArtifactElement extends Base {
 
     disconnectedCallback() {
         this._connected = false;
+        queueMicrotask(() => {
+            if (this.isConnected) return;
+            this._request?.abort();
+            this._request = null;
+            teardown(this);
+        });
     }
 
     // An upgrade reports existing attributes before connectedCallback, which loads them; later changes load here.
     attributeChangedCallback(name, previous, next) {
-        if (previous !== next && this._connected && this.isConnected && !this._waiting) this.load();
+        if (previous === next) return;
+        if (this._connected && this.isConnected && !this._waiting) this.load();
+        else this.resetSource();
+    }
+
+    resetSource() {
+        this._request?.abort();
+        this._request = null;
+        if (this._fallback) {
+            teardown(this);
+            this.replaceChildren(...this._fallback);
+            this._fallback = null;
+        }
+        this.removeAttribute('data-fw-embed-state');
     }
 
     // A stored document in a direct <script type="application/json"> child, if any.
@@ -741,15 +806,14 @@ export class FrameworkArtifactElement extends Base {
         if (!script) return null;
         try {
             const doc = JSON.parse(script.textContent);
-            return doc !== null && typeof doc === 'object' && doc.schema === 'framework.embed/v1' ? doc : null;
+            return isDocument(doc) ? doc : null;
         } catch {
             return null;
         }
     }
 
     async load() {
-        const token = Symbol('load');
-        this._token = token;
+        this.resetSource();
         const stored = this.storedDocument();
         if (stored) {
             this.show(stored);
@@ -758,19 +822,25 @@ export class FrameworkArtifactElement extends Base {
         const src = this.getAttribute('src');
         if (src === null) return;
         this.setAttribute('data-fw-embed-state', 'loading');
+        const request = new AbortController();
+        this._request = request;
         try {
-            const doc = await fetchEmbed(src);
-            if (this._token !== token) return;
+            const doc = await fetchEmbed(src, { signal: request.signal });
+            if (this._request !== request) return;
             if (doc === null) { this.setAttribute('data-fw-embed-state', 'gone'); return; }
             this.show(doc);
         } catch (error) {
-            if (this._token !== token) return;
+            if (this._request !== request) return;
             this.setAttribute('data-fw-embed-state', 'error');
             this.dispatchEvent(new CustomEvent('framework-embed:error', { detail: { error } }));
+        } finally {
+            if (this._request === request) this._request = null;
         }
     }
 
     show(doc) {
+        this._source = this.getAttribute('src');
+        this._fallback = [...this.childNodes].filter((node) => !node.matches?.('script[type="application/json"]'));
         mount(this, doc);
         this.setAttribute('data-fw-embed-state', 'ready');
         this.dispatchEvent(new CustomEvent('framework-embed:load', { detail: { doc } }));

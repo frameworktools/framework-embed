@@ -1688,6 +1688,9 @@ var EmbedError = class extends Error {
     this.code = code;
   }
 };
+function isDocument(doc) {
+  return doc?.schema === "framework.embed/v1" && typeof doc.kind === "string" && doc.kind.trim() !== "" && typeof doc.url === "string" && doc.url.trim() !== "";
+}
 async function fetchEmbed(url, options = {}) {
   const hosts = options.hosts ?? config.hosts;
   const target = embedRequestUrl(url, hosts);
@@ -1705,11 +1708,13 @@ async function fetchEmbed(url, options = {}) {
   if (response.status === 404 || response.status === 410) return null;
   if (!response.ok) throw new EmbedError("http", `The embed request failed with status ${response.status}.`);
   const doc = await response.json();
-  if (doc === null || typeof doc !== "object" || doc.schema !== "framework.embed/v1") throw new EmbedError("invalid", "The response is not a framework.embed/v1 document.");
+  if (!isDocument(doc)) throw new EmbedError("invalid", "The response is not a framework.embed/v1 document.");
   return doc;
 }
 function mount(element, doc, options = {}) {
-  element.innerHTML = render(doc);
+  const html = render(doc);
+  teardown(element);
+  element.innerHTML = html;
   enhanceCharts(element, options);
   enhanceTips(element);
   enhanceCopy(element);
@@ -2005,7 +2010,7 @@ function tooltipText(value) {
   if (typeof value !== "object") return String(value);
   return Object.entries(value).map(([key, item]) => `${key}: ${item !== null && typeof item === "object" ? JSON.stringify(item) : String(item)}`).join("\n");
 }
-var tooltips = /* @__PURE__ */ new Map();
+var tooltips = /* @__PURE__ */ new WeakMap();
 function removeTooltip(owner) {
   tooltips.get(owner)?.remove();
   tooltips.delete(owner);
@@ -2117,13 +2122,14 @@ function chartOptions(container, theme = chartTheme(container)) {
     tooltip: textTooltip(container)
   };
 }
-var drawn = /* @__PURE__ */ new Map();
+var drawn = /* @__PURE__ */ new WeakMap();
+var waiting = /* @__PURE__ */ new WeakMap();
 var themeObserver = null;
 var themeScheduled = false;
 function themeKey(theme) {
   return JSON.stringify(theme);
 }
-var themedPictures = /* @__PURE__ */ new Set();
+var themedPictures = /* @__PURE__ */ new WeakSet();
 function applyPictureTheme(picture) {
   const source = picture.querySelector("source");
   if (!source) return;
@@ -2140,7 +2146,7 @@ function enhanceImages(root = document) {
   if (pictures.length > 0) watchThemes();
   return pictures.length;
 }
-var themedEmbeds = /* @__PURE__ */ new Set();
+var themedEmbeds = /* @__PURE__ */ new WeakSet();
 function applyEmbedTheme(figure) {
   const theme = prefersDark(figure) ? "dark" : "light";
   if (figure.getAttribute("data-fw-embed-theme") !== theme) figure.setAttribute("data-fw-embed-theme", theme);
@@ -2158,28 +2164,15 @@ function enhanceThemes(root = document) {
 }
 function recheckThemes() {
   themeScheduled = false;
-  for (const figure of themedEmbeds) {
-    if (!figure.isConnected) {
-      themedEmbeds.delete(figure);
-      continue;
-    }
-    applyEmbedTheme(figure);
+  for (const figure of document.querySelectorAll(".fw-embed")) {
+    if (themedEmbeds.has(figure)) applyEmbedTheme(figure);
   }
-  for (const picture of themedPictures) {
-    if (!picture.isConnected) {
-      themedPictures.delete(picture);
-      continue;
-    }
-    applyPictureTheme(picture);
+  for (const picture of document.querySelectorAll("picture[data-fw-embed-themed]")) {
+    if (themedPictures.has(picture)) applyPictureTheme(picture);
   }
-  for (const [container, state] of drawn) {
-    if (!container.isConnected) {
-      state.result?.finalize?.();
-      drawn.delete(container);
-      removeTooltip(container);
-      continue;
-    }
-    if (themeKey(chartTheme(container)) !== state.key) drawChart(container);
+  for (const container of document.querySelectorAll("[data-fw-embed-chart]")) {
+    const state = drawn.get(container);
+    if (state?.key && themeKey(chartTheme(container)) !== state.key) drawChart(container);
   }
 }
 function scheduleThemeCheck() {
@@ -2205,7 +2198,7 @@ function resized(container) {
     return;
   }
   const view = container.querySelector(".fw-embed__chart-view");
-  if (state.width !== null && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
+  if (Number.isFinite(state.width) && view && Math.abs(view.clientWidth - state.width) >= 1) drawChart(container);
 }
 function watchSize(container) {
   if (typeof ResizeObserver !== "function") return;
@@ -2217,50 +2210,79 @@ function watchSize(container) {
   }));
   resizeObserver.observe(container);
 }
+function disposeChart(container) {
+  const state = drawn.get(container);
+  drawn.delete(container);
+  waiting.get(container)?.unobserve(container);
+  waiting.delete(container);
+  resizeObserver?.unobserve(container);
+  clearTimeout(resizeTimers.get(container));
+  resizeTimers.delete(container);
+  state?.result?.finalize?.();
+  removeTooltip(container);
+  container.querySelector(".fw-embed__chart-view")?.remove();
+  container.querySelector(".fw-embed__fallback")?.classList.remove("fw-embed__sr-only");
+  delete container.dataset.fwEmbedChartState;
+}
+function teardown(root) {
+  if (root.matches?.("[data-fw-embed-chart-state]")) disposeChart(root);
+  for (const chart of root.querySelectorAll("[data-fw-embed-chart-state]")) disposeChart(chart);
+}
+var removalObserver;
+function watchRemovals() {
+  if (removalObserver || typeof MutationObserver !== "function") return;
+  removalObserver = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.removedNodes) {
+        if (node.nodeType === 1 && !node.isConnected) teardown(node);
+      }
+    }
+  });
+  removalObserver.observe(document, { childList: true, subtree: true });
+}
 async function drawChart(container) {
   const previous = drawn.get(container);
-  const generation = (previous?.generation ?? 0) + 1;
-  drawn.set(container, { ...previous, generation });
+  const pending = { result: previous?.result };
+  drawn.set(container, pending);
   if (!previous) container.dataset.fwEmbedChartState = "loading";
   try {
     const script = container.querySelector('script[type="application/json"]');
     const spec = chartSpec(JSON.parse(script?.textContent ?? "null"));
     if (spec === null) throw new EmbedError("blocked", "The chart has no usable inline specification.");
     const vegaEmbed = await loadVegaEmbed();
+    if (drawn.get(container) !== pending) return;
     const theme = chartTheme(container);
     const old = container.querySelector(".fw-embed__chart-view");
     const view = document.createElement("div");
     view.className = "fw-embed__chart-view";
     if (old) view.style.minHeight = `${old.offsetHeight}px`;
-    previous?.result?.finalize?.();
+    pending.result?.finalize?.();
+    pending.result = null;
     if (tooltips.has(container)) tooltips.get(container).hidden = true;
     old?.remove();
     container.prepend(view);
     const width = view.clientWidth;
     const result = await fitChart(vegaEmbed, view, themedSpec(spec, theme), chartOptions(container, theme), width);
     view.style.minHeight = "";
-    if (drawn.get(container)?.generation !== generation) {
+    if (drawn.get(container) !== pending) {
       result?.finalize?.();
       return;
     }
-    drawn.set(container, { generation, key: themeKey(theme), result, width: result?.fitted ? width : null });
+    drawn.set(container, { key: themeKey(theme), result, width: result?.fitted ? width : null });
     if (result?.fitted) watchSize(container);
     container.querySelector(".fw-embed__fallback")?.classList.add("fw-embed__sr-only");
     container.dataset.fwEmbedChartState = "ready";
     watchThemes();
   } catch (error) {
-    if (drawn.get(container)?.generation !== generation) return;
-    drawn.delete(container);
-    removeTooltip(container);
-    resizeObserver?.unobserve(container);
-    container.querySelector(".fw-embed__chart-view")?.remove();
-    container.querySelector(".fw-embed__fallback")?.classList.remove("fw-embed__sr-only");
+    if (drawn.get(container) !== pending) return;
+    disposeChart(container);
     container.dataset.fwEmbedChartState = "error";
   }
 }
 function enhanceCharts(root = document, options = {}) {
   const charts = [...root.querySelectorAll("[data-fw-embed-chart]:not([data-fw-embed-chart-state])")];
   if (charts.length === 0) return 0;
+  watchRemovals();
   const lazy = options.lazy !== false && typeof IntersectionObserver === "function";
   if (!lazy) {
     charts.forEach(drawChart);
@@ -2268,13 +2290,15 @@ function enhanceCharts(root = document, options = {}) {
   }
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
+      if (!entry.isIntersecting || waiting.get(entry.target) !== observer) continue;
+      waiting.delete(entry.target);
       observer.unobserve(entry.target);
       drawChart(entry.target);
     }
   }, { rootMargin: "200px" });
   for (const chart of charts) {
     chart.dataset.fwEmbedChartState = "waiting";
+    waiting.set(chart, observer);
     observer.observe(chart);
   }
   return charts.length;
@@ -2287,7 +2311,12 @@ var FrameworkArtifactElement = class extends Base {
   }
   connectedCallback() {
     this._connected = true;
-    if (this.getAttribute("data-fw-embed-state") === "ready") return;
+    if (this.getAttribute("data-fw-embed-state") === "ready" && this._source === this.getAttribute("src")) {
+      enhanceCharts(this);
+      enhanceImages(this);
+      enhanceThemes(this);
+      return;
+    }
     if (document.readyState === "loading" && !this.storedDocument()) {
       if (!this._waiting) {
         this._waiting = true;
@@ -2302,10 +2331,28 @@ var FrameworkArtifactElement = class extends Base {
   }
   disconnectedCallback() {
     this._connected = false;
+    queueMicrotask(() => {
+      if (this.isConnected) return;
+      this._request?.abort();
+      this._request = null;
+      teardown(this);
+    });
   }
   // An upgrade reports existing attributes before connectedCallback, which loads them; later changes load here.
   attributeChangedCallback(name, previous, next) {
-    if (previous !== next && this._connected && this.isConnected && !this._waiting) this.load();
+    if (previous === next) return;
+    if (this._connected && this.isConnected && !this._waiting) this.load();
+    else this.resetSource();
+  }
+  resetSource() {
+    this._request?.abort();
+    this._request = null;
+    if (this._fallback) {
+      teardown(this);
+      this.replaceChildren(...this._fallback);
+      this._fallback = null;
+    }
+    this.removeAttribute("data-fw-embed-state");
   }
   // A stored document in a direct <script type="application/json"> child, if any.
   storedDocument() {
@@ -2313,14 +2360,13 @@ var FrameworkArtifactElement = class extends Base {
     if (!script) return null;
     try {
       const doc = JSON.parse(script.textContent);
-      return doc !== null && typeof doc === "object" && doc.schema === "framework.embed/v1" ? doc : null;
+      return isDocument(doc) ? doc : null;
     } catch {
       return null;
     }
   }
   async load() {
-    const token = Symbol("load");
-    this._token = token;
+    this.resetSource();
     const stored = this.storedDocument();
     if (stored) {
       this.show(stored);
@@ -2329,21 +2375,27 @@ var FrameworkArtifactElement = class extends Base {
     const src = this.getAttribute("src");
     if (src === null) return;
     this.setAttribute("data-fw-embed-state", "loading");
+    const request = new AbortController();
+    this._request = request;
     try {
-      const doc = await fetchEmbed(src);
-      if (this._token !== token) return;
+      const doc = await fetchEmbed(src, { signal: request.signal });
+      if (this._request !== request) return;
       if (doc === null) {
         this.setAttribute("data-fw-embed-state", "gone");
         return;
       }
       this.show(doc);
     } catch (error) {
-      if (this._token !== token) return;
+      if (this._request !== request) return;
       this.setAttribute("data-fw-embed-state", "error");
       this.dispatchEvent(new CustomEvent("framework-embed:error", { detail: { error } }));
+    } finally {
+      if (this._request === request) this._request = null;
     }
   }
   show(doc) {
+    this._source = this.getAttribute("src");
+    this._fallback = [...this.childNodes].filter((node) => !node.matches?.('script[type="application/json"]'));
     mount(this, doc);
     this.setAttribute("data-fw-embed-state", "ready");
     this.dispatchEvent(new CustomEvent("framework-embed:load", { detail: { doc } }));

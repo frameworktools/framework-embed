@@ -12,11 +12,13 @@ use Drupal\Core\Cache\CacheBackendInterface;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\DestructableInterface;
+use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Security\TrustedCallbackInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Framework\Embed\Assets;
 use Framework\Embed\Client;
 use Framework\Embed\Document;
 use Framework\Embed\EmbedException;
@@ -66,7 +68,7 @@ class Embedder implements TrustedCallbackInterface, DestructableInterface {
   /**
    * URLs queued during this request, fetched after the response is sent.
    *
-   * @var array<string, true>
+   * @var array<string, string>
    */
   private array $deferred = [];
 
@@ -83,6 +85,7 @@ class Embedder implements TrustedCallbackInterface, DestructableInterface {
     private readonly AccountInterface $currentUser,
     private readonly LoggerInterface $logger,
     private readonly TimeInterface $time,
+    private readonly LockBackendInterface $lock,
   ) {}
 
   /**
@@ -146,20 +149,7 @@ class Embedder implements TrustedCallbackInterface, DestructableInterface {
    * The URL that answers with the newest version of the artifact at $url.
    */
   public function newestUrl(string $url): ?string {
-    $match = $this->matcher()->match($url);
-    if ($match === NULL) {
-      return NULL;
-    }
-    if ($match->type === 'path') {
-      return "{$match->origin}/@{$match->handle}/{$match->project}/{$match->slug}";
-    }
-
-    // A short link always opens the newest version
-    if ($match->type === 'go') {
-        return $match->url;
-    }
-
-    return $match->origin . ($match->type === 'embed' ? '/api/embed/v1/artifacts/' : '/d/') . $match->key;
+    return $this->matcher()->match($url)?->newestUrl();
   }
 
   /**
@@ -225,20 +215,48 @@ class Embedder implements TrustedCallbackInterface, DestructableInterface {
       return;
     }
     $this->cache->set($pending, TRUE, $this->time->getRequestTime() + self::RETRY_TTL);
-    $this->queueFactory->get(self::QUEUE)->createItem(['url' => $url]);
-    $this->deferred[$url] = TRUE;
+    // The fallback may run after the retry throttle expires.
+    $token = bin2hex(random_bytes(16));
+    $this->cache->set($this->cid('queued', $url), $token);
+    $this->queueFactory->get(self::QUEUE)->createItem(['url' => $url, 'token' => $token]);
+    $this->deferred[$url] = $token;
   }
 
   /**
    * Fetches queued URLs after the response has been sent.
    *
-   * The queue item stays; the worker skips URLs that are fresh by then.
+   * The worker skips generations already handled here.
    */
   public function destruct(): void {
-    foreach (array_keys($this->deferred) as $url) {
-      $this->refresh($url);
+    foreach ($this->deferred as $url => $token) {
+      $this->runQueued($url, $token);
     }
     $this->deferred = [];
+  }
+
+  /**
+   * Only the current generation can run, even for errors and uncacheable results.
+   */
+  public function runQueued(string $url, string $token): void {
+    $key = $this->cid('queued', $url);
+    // Cron and the post-response callback can arrive together.
+    $lock = 'framework_embed:' . $key;
+    if (!$this->lock->acquire($lock)) {
+      return;
+    }
+    try {
+      $queued = $this->cache->get($key);
+      if ($queued === FALSE || $queued->data !== $token) {
+        return;
+      }
+      $this->cache->delete($key);
+      if (!$this->isFresh($url)) {
+        $this->refresh($url);
+      }
+    }
+    finally {
+      $this->lock->release($lock);
+    }
   }
 
   /**
@@ -312,8 +330,7 @@ class Embedder implements TrustedCallbackInterface, DestructableInterface {
   private function figure(array $doc, array $cache): array {
     $html = Renderer::render($doc);
     $libraries = ['framework_embed/framework_embed'];
-    // The script draws charts, opens variable tips on hover, shows a snippet's buttons, clips long trees, and picks a themed figure's copy
-    if (str_contains($html, 'data-fw-embed-chart') || str_contains($html, 'fw-embed__term') || str_contains($html, 'fw-embed__snippet') || str_contains($html, 'data-fw-embed-clip') || str_contains($html, 'data-fw-embed-themed')) {
+    if (Assets::needsScript($html)) {
       $libraries[] = 'framework_embed/chart';
     }
 

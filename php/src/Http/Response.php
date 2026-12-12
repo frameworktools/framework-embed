@@ -14,7 +14,9 @@ final class Response
     {
         $normalized = [];
         foreach ($headers as $name => $value) {
-            $normalized[strtolower((string) $name)] = is_array($value) ? implode(', ', $value) : (string) $value;
+            $key = strtolower((string) $name);
+            $line = is_array($value) ? implode(', ', $value) : (string) $value;
+            $normalized[$key] = isset($normalized[$key]) ? $normalized[$key] . ', ' . $line : $line;
         }
         $this->headers = $normalized;
     }

@@ -10,6 +10,18 @@ namespace Framework\Embed;
  */
 final class Assets
 {
+    /** Enhancements required by the markup, including independent duplicate scale switches. */
+    public static function needsScript(string $html): bool
+    {
+        foreach (['data-fw-embed-chart', 'fw-embed__term', 'fw-embed__snippet', 'data-fw-embed-clip', 'data-fw-embed-themed', 'fw-embed__scales'] as $marker) {
+            if (str_contains($html, $marker)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function directory(): string
     {
         return dirname(__DIR__) . '/assets';

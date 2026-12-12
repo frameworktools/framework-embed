@@ -30,7 +30,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "vitest run",
+    "test": "vitest run && tsc --noEmit --strict --target es2020 --module nodenext test/public-api.ts",
     "fixtures": "node scripts/write-fixtures.mjs",
     "prepublishOnly": "npm run build && npm test"
   },
@@ -38,6 +38,7 @@
     "ajv": "8.17.1",
     "esbuild": "0.25.10",
     "happy-dom": "18.0.1",
+    "typescript": "5.9.3",
     "vega": "6.2.0",
     "vega-embed": "7.1.0",
     "vega-interpreter": "2.2.1",

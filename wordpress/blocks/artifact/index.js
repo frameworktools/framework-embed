@@ -110,18 +110,34 @@
 			var errorState = useState( '' );
 			var pendingState = useState( null );
 			var busy = busyState[ 0 ];
+			var generation = useRef( 0 );
 			var pending = pendingState[ 0 ];
+			if ( pending && ( pending.source !== attributes.url || pending.original !== attributes.document ) ) {
+				pending = null;
+			}
 			var doc = parse( attributes.document );
 
 			function run( request, onDone ) {
+				var token = ++generation.current;
+				pendingState[ 1 ]( null );
 				busyState[ 1 ]( true );
 				errorState[ 1 ]( '' );
 				request
-					.then( onDone )
+					.then( function ( result ) {
+						if ( generation.current === token ) {
+							onDone( result );
+						}
+					} )
 					.catch( function ( error ) {
+						if ( generation.current !== token ) {
+							return;
+						}
 						errorState[ 1 ]( ( error && error.message ) || __( 'Could not fetch the artifact.', 'framework-embed' ) );
 					} )
 					.finally( function () {
+						if ( generation.current !== token ) {
+							return;
+						}
 						busyState[ 1 ]( false );
 					} );
 			}
@@ -135,7 +151,7 @@
 			function fetchAgain( newest ) {
 				var target = attributes.embedUrl || attributes.url;
 				run( fetchDocument( target, newest ), function ( result ) {
-					pendingState[ 1 ]( result );
+					pendingState[ 1 ]( { source: attributes.url, original: attributes.document, result: result } );
 				} );
 			}
 
@@ -180,12 +196,12 @@
 					{ variant: 'secondary', isBusy: busy, disabled: busy, onClick: function () { fetchAgain( false ); } },
 					doc ? __( 'Fetch again', 'framework-embed' ) : __( 'Fetch', 'framework-embed' )
 				),
-				newer
+				doc
 					? el(
 							components.Button,
 							{ variant: 'secondary', disabled: busy, onClick: function () { fetchAgain( true ); } },
 							/* translators: %s: newest version number. */
-							sprintf( __( 'Use newest version (%s)', 'framework-embed' ), doc.latest_version )
+							newer ? sprintf( __( 'Use newest version (%s)', 'framework-embed' ), doc.latest_version ) : __( 'Use newest version', 'framework-embed' )
 					  )
 					: null
 			);
@@ -201,7 +217,7 @@
 									label: __( 'Replace stored copy', 'framework-embed' ),
 									variant: 'primary',
 									onClick: function () {
-										props.setAttributes( attributesFrom( pending, attributes.url ) );
+										props.setAttributes( attributesFrom( pending.result, pending.source ) );
 										pendingState[ 1 ]( null );
 									},
 								},
@@ -214,7 +230,7 @@
 							],
 						},
 						/* translators: 1: version number, 2: artifact title. */
-						sprintf( __( 'Fetched version %1$s of “%2$s”. Replace the stored copy?', 'framework-embed' ), pending.version, pending.title )
+						sprintf( __( 'Fetched version %1$s of “%2$s”. Replace the stored copy?', 'framework-embed' ), pending.result.version, pending.result.title )
 				  )
 				: null;
 
@@ -239,6 +255,10 @@
 							icon: 'edit',
 							label: __( 'Change URL', 'framework-embed' ),
 							onClick: function () {
+								++generation.current;
+								pendingState[ 1 ]( null );
+								busyState[ 1 ]( false );
+								errorState[ 1 ]( '' );
 								props.setAttributes( { url: '', embedUrl: '', document: '', fetchedAt: '', removed: false } );
 							},
 						} )
@@ -260,7 +280,7 @@
 					blockProps,
 					error,
 					confirm,
-					pending ? el( Preview, { document: pending.document } ) : doc ? el( Preview, { document: attributes.document } ) : el( components.Placeholder, { icon: 'chart-bar', label: __( 'Framework artifact', 'framework-embed' ) }, stored, actions )
+					pending ? el( Preview, { document: pending.result.document } ) : doc ? el( Preview, { document: attributes.document } ) : el( components.Placeholder, { icon: 'chart-bar', label: __( 'Framework artifact', 'framework-embed' ) }, stored, actions )
 				)
 			);
 		},

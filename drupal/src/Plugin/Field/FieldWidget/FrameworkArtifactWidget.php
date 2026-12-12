@@ -65,6 +65,7 @@ final class FrameworkArtifactWidget extends WidgetBase {
         'keep' => $this->t('Keep stored copy'),
         'again' => $this->t('Fetch again (version @version)', ['@version' => $doc['version'] ?? '—']),
       ];
+      $options['newest'] = $this->t('Use newest version');
       if (is_int($doc['latest_version'] ?? NULL) && is_int($doc['version'] ?? NULL) && $doc['latest_version'] > $doc['version']) {
         $options['newest'] = $this->t('Use newest version (@version)', ['@version' => $doc['latest_version']]);
       }
@@ -143,9 +144,12 @@ final class FrameworkArtifactWidget extends WidgetBase {
       return;
     }
 
-    $embedUrl = is_string($answer['doc']['embed_url'] ?? NULL) ? $answer['doc']['embed_url'] : '';
-    $match = $embedder->matcher()->match($embedUrl);
-    $form_state->setValueForElement($element['embed_url'], $match !== NULL && $match->type === 'embed' ? $embedUrl : NULL);
+    $embedUrl = $embedder->matcher()->pinnedUrl($answer['doc']);
+    if ($embedUrl === NULL) {
+      $form_state->setError($element['url'], t('The server did not return a valid version URL. The stored copy was not changed.'));
+      return;
+    }
+    $form_state->setValueForElement($element['embed_url'], $embedUrl);
     $form_state->setValueForElement($element['document'], $answer['body']);
     $form_state->setValueForElement($element['fetched_at'], \Drupal::time()->getCurrentTime());
     $form_state->setValueForElement($element['removed'], 0);

@@ -17,9 +17,15 @@ use FrameworkEmbedTesting\FixtureServer;
  */
 final class FixtureFetcher {
 
+  /** Optional hook for simulating concurrent changes in kernel tests. */
+  public ?\Closure $onRequest = NULL;
+
   public function __construct(private readonly StateInterface $state) {}
 
   public function __invoke(string $url): Response {
+    if ($this->onRequest) {
+      ($this->onRequest)($url);
+    }
     require_once dirname(self::directory(), 2) . '/testing/FixtureServer.php';
     $server = new FixtureServer(
       self::directory(),

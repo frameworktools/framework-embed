@@ -31,7 +31,7 @@ final class Client
         ?callable $fetcher = null,
         private ?Cache $cache = null,
         private int $maxTtl = 3600,
-        private string $cachePrefix = 'framework-embed:',
+        private string $cachePrefix = 'framework_embed_',
     ) {
         $this->matcher = new UrlMatcher($hosts);
         $this->fetcher = $fetcher ?? new StreamFetcher();

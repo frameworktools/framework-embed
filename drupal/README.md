@@ -37,7 +37,7 @@ Add a **Framework artifact** field to a content type. Its widget accepts an arti
 | `fetched_at` | Unix timestamp when the copy was fetched |
 | `removed` | Flag set when the takedown check removed the copy |
 
-On the entity edit form, the widget displays the stored version and a **Save action** selector: keep the stored copy, **Fetch again** for the pinned version, or **Use newest version** when a newer version exists. The copy updates only when the editor saves with a refresh option selected or changes the URL. A missing, unreachable, or disallowed URL produces a validation error. The raw JSON document remains a server-side form value and is not sent to the browser.
+On the entity edit form, the widget displays the stored version and a **Save action** selector: keep the stored copy, **Fetch again** for the pinned version, or **Use newest version** to check for the latest published version. The copy updates only when the editor saves with a refresh option selected or changes the URL. A missing, unreachable, or disallowed URL produces a validation error. The raw JSON document remains a server-side form value and is not sent to the browser.
 
 ### Live embeds
 
@@ -78,7 +78,7 @@ When no copy is available, visitors see a link to the artifact, and users with *
 
 HTTP requests use Drupal's Guzzle client with redirects and cookies disabled, a five-second timeout, and a 16 MB response limit. Requests run on field save, during background refreshes, and during takedown checks.
 
-The `framework_embed/framework_embed` Drupal asset library provides the stylesheet. `framework_embed/chart` loads the script for Vega-Lite charts, variable tips, and code snippet buttons, and attaches only when one of them is rendered. When a chart nears the viewport, that script loads `vega`, `vega-lite`, and `vega-embed` from `cdn.jsdelivr.net` with subresource integrity.
+The `framework_embed/framework_embed` Drupal asset library provides the stylesheet. `framework_embed/chart` loads the script for Vega-Lite charts, variable tips, scale switches, code snippet buttons, long trees, and themed figures, and attaches only when one of them is rendered. When a chart nears the viewport, that script loads `vega`, `vega-lite`, and `vega-embed` from `cdn.jsdelivr.net` with subresource integrity.
 
 `assets/` contains copies of `php/assets` updated by `make drupal`, since Drupal serves asset files from the module directory while `vendor/` typically sits outside the web root.
 

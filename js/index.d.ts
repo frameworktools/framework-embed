@@ -20,7 +20,7 @@ export interface EmbedDocument {
 }
 
 export interface ArtifactUrlMatch {
-    type: 'key' | 'path' | 'embed';
+    type: 'key' | 'path' | 'go' | 'embed';
     origin: string;
     url: string;
     key: string | null;
@@ -40,6 +40,8 @@ export interface Config {
     vegaOptions: Record<string, unknown>;
 }
 
+export const DATA_PLACES: 3;
+export const RESULT_PLACES: 2;
 export const ROW_LIMIT: number;
 export const FEATURE_LIMIT: number;
 export const DEFAULT_HOSTS: readonly string[];

@@ -82,7 +82,7 @@ describe('fetchEmbed', () => {
     const answer = (status, body) => vi.fn(async () => ({ status, ok: status >= 200 && status < 300, json: async () => body }));
 
     it('fetches from the resolve endpoint without credentials or redirects', async () => {
-        const fetch = answer(200, { schema: 'framework.embed/v1', kind: 'page' });
+        const fetch = answer(200, { schema: 'framework.embed/v1', kind: 'page', url: 'https://framework.pub/d/abc' });
         const doc = await fetchEmbed('https://framework.pub/d/abc', { fetch });
         expect(doc.kind).toBe('page');
         const [url, init] = fetch.mock.calls[0];
@@ -102,6 +102,10 @@ describe('fetchEmbed', () => {
     });
 
     it('rejects other documents', async () => {
+        for (const partial of [{}, { kind: 'page' }, { url: 'https://framework.pub/d/abc' }]) {
+            const fetch = answer(200, { schema: 'framework.embed/v1', ...partial });
+            await expect(fetchEmbed('https://framework.pub/d/abc', { fetch })).rejects.toMatchObject({ code: 'invalid' });
+        }
         await expect(fetchEmbed('https://framework.pub/d/abc', { fetch: answer(200, { schema: 'other' }) })).rejects.toThrow(/framework.embed/);
         await expect(fetchEmbed('https://framework.pub/d/abc', { fetch: answer(500, {}) })).rejects.toThrow(/500/);
     });

@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Drupal\framework_embed;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityFieldManagerInterface;
+use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\RevisionLogInterface;
+use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\State\StateInterface;
 use Framework\Embed\EmbedException;
 use Psr\Log\LoggerInterface;
@@ -30,6 +34,7 @@ final class Takedown {
     private readonly ConfigFactoryInterface $configFactory,
     private readonly StateInterface $state,
     private readonly LoggerInterface $logger,
+    private readonly Connection $database,
   ) {}
 
   public function enabled(): bool {
@@ -73,12 +78,8 @@ final class Takedown {
         $this->state->set($cursorKey, count($ids) < self::BATCH ? 0 : (int) end($ids));
 
         foreach ($storage->loadMultiple($ids) as $entity) {
-          $changed = FALSE;
-          foreach ($entity->get($fieldName) as $item) {
-            $document = (string) ($item->get('document')->getValue() ?? '');
-            if ($document === '') {
-              continue;
-            }
+          $gone = [];
+          foreach ($this->copies($entity, $fieldName) as $item) {
             $target = (string) ($item->get('embed_url')->getValue() ?: $item->get('url')->getValue());
             if (!$this->embedder->isArtifactUrl($target)) {
               continue;
@@ -93,18 +94,15 @@ final class Takedown {
               }
             }
             if ($verdicts[$target] === 'gone') {
-              $item->set('document', NULL);
-              $item->set('removed', 1);
-              $counts['removed']++;
-              $changed = TRUE;
+              $gone[$target] = TRUE;
             }
           }
-          if ($changed) {
-            if ($entity instanceof RevisionLogInterface && $entity->getEntityType()->isRevisionable()) {
-              $entity->setNewRevision(TRUE);
-              $entity->setRevisionLogMessage('Framework Embeds: removed stored artifact copy after the server returned 404 or 410.');
-            }
-            $entity->save();
+          if (!$gone) {
+            continue;
+          }
+          $removed = $this->removeGone($storage, $entity, $fieldName, $gone);
+          if ($removed > 0) {
+            $counts['removed'] += $removed;
             $this->logger->notice('Removed a stored Framework artifact from @type @id: the server reported it gone.', ['@type' => $entityTypeId, '@id' => $entity->id()]);
           }
         }
@@ -112,6 +110,82 @@ final class Takedown {
     }
 
     return $counts;
+  }
+
+  /**
+   * Yield each stored item once, including translation-specific copies.
+   */
+  private function copies(ContentEntityInterface $entity, string $fieldName): iterable {
+    if (!$entity->hasField($fieldName)) {
+      return;
+    }
+    $translations = $entity->getFieldDefinition($fieldName)->isTranslatable()
+      ? array_keys($entity->getTranslationLanguages())
+      : [$entity->language()->getId()];
+    foreach ($translations as $langcode) {
+      foreach ($entity->getTranslation($langcode)->get($fieldName) as $item) {
+        if ((string) $item->document !== '') {
+          yield $item;
+        }
+      }
+    }
+  }
+
+  /**
+   * Reload after remote checks, locking the SQL row only for the local update.
+   */
+  private function removeGone(EntityStorageInterface $storage, ContentEntityInterface $snapshot, string $fieldName, array $gone): int {
+    if (!$storage instanceof SqlEntityStorageInterface) {
+      return $this->updateCurrent($storage, $snapshot, $fieldName, $gone);
+    }
+    $transaction = $this->database->startTransaction();
+    try {
+      $type = $snapshot->getEntityType();
+      $id = $type->getKey('id');
+      $this->database->select($type->getBaseTable(), 'base')
+        ->fields('base', [$id])
+        ->condition($id, $snapshot->id())
+        ->forUpdate()
+        ->execute()->fetchField();
+      $removed = $this->updateCurrent($storage, $snapshot, $fieldName, $gone);
+    }
+    catch (\Throwable $error) {
+      $transaction->rollBack();
+      throw $error;
+    }
+    // Older Drupal versions commit when the transaction leaves scope.
+    if (method_exists($transaction, 'commitOrRelease')) {
+      $transaction->commitOrRelease();
+    }
+
+    return $removed;
+  }
+
+  /**
+   * Apply only verdicts that still match a current copy.
+   */
+  private function updateCurrent(EntityStorageInterface $storage, ContentEntityInterface $snapshot, string $fieldName, array $gone): int {
+    $entity = $storage->loadUnchanged($snapshot->id());
+    if (!$entity) {
+      return 0;
+    }
+    $removed = 0;
+    foreach ($this->copies($entity, $fieldName) as $item) {
+      if (isset($gone[$item->embed_url ?: $item->url])) {
+        $item->set('document', NULL);
+        $item->set('removed', 1);
+        $removed++;
+      }
+    }
+    if (!$removed) {
+      return 0;
+    }
+    if ($entity instanceof RevisionLogInterface && $entity->getEntityType()->isRevisionable()) {
+      $entity->setNewRevision(TRUE);
+      $entity->setRevisionLogMessage('Framework Embeds: removed stored artifact copy after the server returned 404 or 410.');
+    }
+
+    return $entity->save() ? $removed : 0;
   }
 
 }

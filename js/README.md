@@ -35,7 +35,7 @@
 - `expandDetailsForPrint()` opens closed `.fw-embed__details` and `.fw-embed__fold` disclosures before printing and closes them afterward. Later calls do nothing.
 - `defineElement(name)` registers the custom element, `framework-artifact` by default, and returns `false` when the name is taken.
 
-`<framework-artifact src="…">` renders a stored document from a direct child `<script type="application/json">` without making a network request. Otherwise it fetches `src` and keeps its children visible until the document loads. While the page is still loading, it waits for `DOMContentLoaded` before fetching, so a stored document parsed after it still counts. Setting or changing `src` later loads the new document. It sets `data-fw-embed-state` to `loading`, `ready`, `gone` (the server returned `404` or `410`), or `error`, and dispatches `framework-embed:load` with `detail.doc` or `framework-embed:error` with `detail.error`.
+`<framework-artifact src="…">` renders a stored document from a direct child `<script type="application/json">` without making a network request. Otherwise it fetches `src` and keeps its children visible until the document loads. While the page is still loading, it waits for `DOMContentLoaded` before fetching, so a stored document parsed after it still counts. Changing `src` restores the original fallback while the new document loads. Removing `src`, a failed fetch, or a missing artifact leaves that fallback visible. It sets `data-fw-embed-state` to `loading`, `ready`, `gone` (the server returned `404` or `410`), or `error`, and dispatches `framework-embed:load` with `detail.doc` or `framework-embed:error` with `detail.error`.
 
 ## Other exports
 

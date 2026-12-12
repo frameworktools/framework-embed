@@ -41,8 +41,8 @@ final class RefreshWorker extends QueueWorkerBase implements ContainerFactoryPlu
    */
   public function processItem($data): void {
     $url = is_array($data) && isset($data['url']) && is_string($data['url']) ? $data['url'] : '';
-    if ($url !== '' && !$this->embedder->isFresh($url)) {
-      $this->embedder->refresh($url);
+    if ($url !== '' && is_string($data['token'] ?? NULL)) {
+      $this->embedder->runQueued($url, $data['token']);
     }
   }
 

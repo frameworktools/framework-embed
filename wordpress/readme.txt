@@ -28,7 +28,7 @@ You can embed an artifact in three ways:
 
 = Stored embeds =
 
-The **Framework artifact** block fetches the artifact once when you enter its URL and saves the embed document in the post, pinned to that version. Published pages render from the saved copy without contacting the server. In the block toolbar and sidebar, **Fetch again** re-fetches the pinned version, and **Use newest version** appears when a newer version exists. Both preview the updated copy and replace the saved copy only when you select **Replace stored copy**.
+The **Framework artifact** block fetches the artifact once when you enter its URL and saves the embed document in the post, pinned to that version. Published pages render from the saved copy without contacting the server. In the block toolbar and sidebar, **Fetch again** re-fetches the pinned version, and **Use newest version** checks for the latest published version. Both preview the updated copy and replace the saved copy only when you select **Replace stored copy**.
 
 The saved copy is stored in the block's attributes in post content, so revisions, duplicates, and exports include it. Large tables or charts increase post content size by the size of their embed document.
 

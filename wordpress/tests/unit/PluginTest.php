@@ -284,6 +284,21 @@ final class PluginTest extends TestCase
         $this->assertSame(400, Framework_Embed_Stored::fetch_for_editor('https://evil.example/d/page')->data['status']);
     }
 
+    public function test_editor_rejects_incomplete_and_unpinned_answers(): void
+    {
+        $url = 'https://framework.pub/d/demo';
+        foreach ([['schema' => 'framework.embed/v1'], ['schema' => 'framework.embed/v1', 'url' => $url, 'kind' => 'page', 'embed_url' => 'https://framework.pub/api/embed/v1/artifacts/demo']] as $doc) {
+            WP::$filters['framework_embed_fetcher'] = [fn () => fn () => ['status' => 200, 'body' => json_encode($doc)]];
+            $this->assertInstanceOf(WP_Error::class, Framework_Embed_Stored::fetch_for_editor($url));
+        }
+    }
+
+    public function test_scale_switches_enqueue_the_script(): void
+    {
+        $this->plugin->enqueue($this->figure('r-glm-logit'));
+        $this->assertContains('script:framework-embed', WP::$enqueued);
+    }
+
     public function test_newest_url(): void
     {
         $this->assertSame('https://framework.pub/api/embed/v1/artifacts/abc', Framework_Embed_Stored::newest_url('https://framework.pub/api/embed/v1/artifacts/abc/versions/3'));

@@ -218,6 +218,7 @@ test('down', 'stata-stcox');
 $counts = json_decode(test('takedown'), true);
 check('takedown: one copy removed', ($counts['removed'] ?? -1) === 1, json_encode($counts));
 $model = post('stored-model');
+check('takedown: preserves concurrent edits', str_contains($model, 'Concurrent edit'));
 check('takedown: removed copy renders a plain link', ! str_contains($model, 'class="fw-embed ') && str_contains($model, '<a href="https://framework.pub/d/minimal-model">'));
 check('takedown: unreachable server leaves the copy', str_contains(post('stored-down'), fixture('stata-stcox')));
 check('takedown: unaffected copy kept', str_contains(post('stored-image'), fixture('r-ggplot')));

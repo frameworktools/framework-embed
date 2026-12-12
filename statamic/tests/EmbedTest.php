@@ -164,6 +164,11 @@ final class EmbedTest extends TestCase
         $this->assertSame($this->fixture('minimal-test'), $this->antlers('{{ framework:artifact url="https://framework.pub/d/minimal-test" }}{{ framework:scripts only_if_charts="true" }}'));
         $this->assertStringContainsString('framework-embed.iife.js', $this->antlers('{{ framework:artifact url="https://framework.pub/d/python-altair" }}{{ framework:scripts only_if_charts="true" }}'));
 
+        $this->app->forgetScopedInstances();
+        $this->antlers('{{ framework:artifact url="https://framework.pub/d/r-glm-logit" }}');
+        $this->afterResponse();
+        $this->assertStringContainsString('framework-embed.iife.js', $this->antlers('{{ framework:artifact url="https://framework.pub/d/r-glm-logit" }}{{ framework:scripts only_if_charts="true" }}'));
+
         // Variable tips open on hover through the same script
         $this->app->forgetScopedInstances();
         $this->antlers('{{ framework:artifact url="https://framework.pub/d/r-lm-variables" }}');

@@ -145,6 +145,8 @@ server('down', ['minimal-model']);
 check('stored: renders while the server is unreachable', str_contains(http($nodes['model']), fixture('minimal-model')));
 server('down', []);
 
+$current = http("{$nodes['model']}/edit", NULL, TRUE);
+check('widget: newest is available without prior knowledge of a release', str_contains($current, 'Use newest version'));
 $edit = http("{$nodes['bumped']}/edit", NULL, TRUE);
 check('widget: shows the stored version and offers the newest one', str_contains($edit, 'Version 1 of') && str_contains($edit, 'Use newest version (2)') && str_contains($edit, 'Fetch again (version 1)'));
 check('widget: the stored document is not sent to the browser', !str_contains($edit, 'rlmer00000000000/versions/1/') && !str_contains($edit, '&quot;schema&quot;'));

@@ -136,6 +136,19 @@ final class UrlMatcher
         return null;
     }
 
+    /** Only a versioned endpoint can be used to fetch the same copy again. */
+    public function pinnedUrl(array $doc): ?string
+    {
+        $pin = is_string($doc['embed_url'] ?? null) ? $this->match($doc['embed_url']) : null;
+        if ($pin?->type !== 'embed' || $pin->version === null
+            || (isset($doc['version']) && $doc['version'] !== $pin->version)
+            || (isset($doc['key']) && $doc['key'] !== $pin->key)) {
+            return null;
+        }
+
+        return $pin->url;
+    }
+
     /** The embed API URL to request, or null when the URL is not an artifact on an allowed host. */
     public function requestUrl(string $url): ?string
     {

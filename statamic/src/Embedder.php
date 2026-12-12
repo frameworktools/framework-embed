@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FrameworkCloud\StatamicEmbed;
 
 use Closure;
+use Framework\Embed\Assets;
 use Framework\Embed\Client;
 use Framework\Embed\Document;
 use Framework\Embed\EmbedException;
@@ -108,20 +109,7 @@ class Embedder
     /** The URL that answers with the newest version of the artifact at $url. */
     public function newestUrl(string $url): ?string
     {
-        $match = $this->matcher()->match($url);
-        if ($match === null) {
-            return null;
-        }
-        if ($match->type === 'path') {
-            return "{$match->origin}/@{$match->handle}/{$match->project}/{$match->slug}";
-        }
-
-        // A short link always opens the newest version
-        if ($match->type === 'go') {
-            return $match->url;
-        }
-
-        return $match->origin . ($match->type === 'embed' ? '/api/embed/v1/artifacts/' : '/d/') . $match->key;
+        return $this->matcher()->match($url)?->newestUrl();
     }
 
     // ---- Stored tier.
@@ -146,11 +134,13 @@ class Embedder
                 if ($answer['doc'] === null) {
                     throw new EmbedException(self::GONE, 'The artifact is private, password-protected, or deleted.');
                 }
-                $embedUrl = is_string($answer['doc']['embed_url'] ?? null) ? $answer['doc']['embed_url'] : '';
-                $pinned = $this->matcher()->match($embedUrl);
+                $embedUrl = $this->matcher()->pinnedUrl($answer['doc']);
+                if ($embedUrl === null) {
+                    throw new EmbedException(EmbedException::INVALID, 'The server did not return a valid version URL.');
+                }
                 $this->fetched[$memo] = [
                     'url' => $url,
-                    'embed_url' => $pinned !== null && $pinned->type === 'embed' ? $embedUrl : null,
+                    'embed_url' => $embedUrl,
                     'document' => $answer['body'],
                     'fetched_at' => gmdate('Y-m-d\TH:i:s\Z'),
                     'removed' => false,
@@ -305,8 +295,7 @@ class Embedder
         } catch (Throwable) {
             return null;
         }
-        // The script draws charts, opens variable tips on hover, shows a snippet's buttons, clips long trees, and picks a themed figure's copy
-        if (str_contains($html, 'data-fw-embed-chart') || str_contains($html, 'fw-embed__term') || str_contains($html, 'fw-embed__snippet') || str_contains($html, 'data-fw-embed-clip') || str_contains($html, 'data-fw-embed-themed')) {
+        if (Assets::needsScript($html)) {
             $this->sawChart = true;
         }
 

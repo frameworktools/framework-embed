@@ -14,6 +14,13 @@ final class FixturesTest extends TestCase
 {
     public const SPEC = __DIR__ . '/../../spec';
 
+    public function test_shortest_decimals_at_binary_boundaries(): void
+    {
+        $this->assertSame('5.960464477539063e-8', Format::jsNumber(2 ** -24));
+        $this->assertSame('5.684341886080802e-14', Format::jsNumber(2 ** -44));
+        $this->assertSame('6.189700196426902e+26', Format::jsNumber(2 ** 89));
+    }
+
     public static function fixtures(): array
     {
         $cases = [];
